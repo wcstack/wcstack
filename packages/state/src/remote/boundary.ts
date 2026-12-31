@@ -240,6 +240,11 @@ export class Boundary {
     return at?.inner;
   }
   has(path: string): boolean { return this.find(path) !== undefined; }
+  /** Whether what is at `path` may be missing (`t.maybe`), or is not for the pages at all. */
+  empty(path: string): boolean {
+    const i = path.lastIndexOf("."), of = this.find(path.slice(0, i));
+    return !(of instanceof Fields) || (of.of.get(path.slice(i + 1))?.nullable ?? true);
+  }
 
   // --- in ---
   open(page: unknown, at: unknown): Open {

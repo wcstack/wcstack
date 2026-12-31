@@ -1,5 +1,5 @@
 /**
- * RESEARCH PROTOTYPE — the `remote` add-on: `$remote: { url, paths, commands, status }` keeps the named root keys equal
+ * RESEARCH PROTOTYPE — the `remote` add-on: `$remote: { url, paths, windows, status }` keeps the named root keys equal
  * to a copy of this state on a server, over @wc-bindable/remote (the way csbc-dev's elements reach their Core).
  * `installRemote(connect)` is given the library's client, so that state keeps no dependency.
  */
@@ -20,6 +20,9 @@ export type Connect = (url: string, declaration: typeof DECLARATION, onPatch: (p
 let connect: Connect | null = null;
 /** A change the server has not answered. `was`: what it was made on. `sent`: the run of the server it was first sent to. */
 interface Entry { seq: number; ops: Op[]; was: string[]; sent: string | null }
+/** What a server takes at once, in bytes (its frames have 1 MiB). */
+const MOST = 1_000_000;
+const large = (...v: unknown[]): boolean => { const j = JSON.stringify(v); return j.length * 3 > MOST && new TextEncoder().encode(j).length > MOST; };
 
 class Client {
   private link: Link | null = null;
@@ -84,6 +87,8 @@ class Client {
       const done = this.pending.filter((e) => e.seq <= r["acked"]);
       this.missed = (r["refused"] as [number, string][] | undefined)?.findLast(([n]) => done.some((e) => e.seq === n))?.[1] ?? this.missed;
       this.pending = this.pending.filter((e) => e.seq > r["acked"]);
+      // (it does not know this page any more, so it may have what was sent: `push` says what it was made on)
+      if (r["acked"] === null) for (const e of this.pending) if (e.sent !== null) e.sent = "";
       if (r["patches"]) {
         // only what happened since: the rest of the page is not touched
         const ops: Op[] = r["patches"].flatMap((p: any) => p["ops"]);
@@ -152,16 +157,22 @@ class Client {
     // (another server, or this one started anew, may have it: it is told what this was made on)
     const again = entry.sent !== null && entry.sent !== this.run ? [entry.was] : [];
     entry.sent ??= this.run;
+    // (the server would end the connection, and hear it again from the next one)
+    if (large(entry.ops, again)) return void Promise.resolve().then(() => this.refused(entry, "too large for one change"));
     link.invoke("push", this.id, entry.seq, entry.ops, ...again).then((r) => {
       if (this.link !== link) return;
       // answered before, on a link that was cut: whether it was saved shows when it is asked for what is agreed
       if (r["again"] && this.live && this.pending.includes(entry)) return this.open(link);
       if (r["ok"]) return;
-      // refused: this page goes back to what is agreed, with its other changes kept
-      this.pending = this.pending.filter((e) => e !== entry);
-      this.rep.show(this.view(), entry.ops);
-      this.status("live", r["reason"]);
+      this.refused(entry, r["reason"]);
     }, () => { /* the link closed: sent again after the next open */ });
+  }
+  /** This page goes back to what is agreed, with its other changes kept. */
+  private refused(entry: Entry, why: string): void {
+    if (!this.pending.includes(entry)) return;
+    this.pending = this.pending.filter((e) => e !== entry);
+    this.rep.show(this.view(), entry.ops);
+    this.status(this.live ? "live" : "offline", why);
   }
   private patch(p: any): void {
     // (somebody changed what this person may do: `open` has it, too)
@@ -195,6 +206,7 @@ class Client {
     this.engine.drain();
     this.flush();
     if (!this.link) return Promise.reject(new Error("offline"));
+    if (large(name, args)) return Promise.reject(new Error("too large for one call"));
     return this.link.invoke("call", name, args);
   }
 }

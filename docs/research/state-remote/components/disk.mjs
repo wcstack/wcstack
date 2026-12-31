@@ -25,6 +25,13 @@ export function place(tag, path, { dir, room, data }, readonly) {
   if (!readonly && data && relative(existsSync(data) ? realpathSync(data) : data, real).split(sep)[0] === "..") no(`only what is in data/ can be written: put it there${or}`);
   return real;
 }
+/** The rooms that have something at a `path` with `{room}` in it. */
+function roomsAt(path, { dir }) {
+  const way = path.split("/"), i = way.findIndex((s) => s.includes("{room}"));
+  if (i < 0) return [];
+  const [from, to] = way[i].split("{room}"), up = resolve(dir, way.slice(0, i).join("/"));
+  return (existsSync(up) ? readdirSync(up) : []).filter((n) => n.startsWith(from) && n.endsWith(to) && n.length > from.length + to.length).map((n) => n.slice(from.length, n.length - to.length));
+}
 /** Opens what is there under this very name: a link leads elsewhere. (A restricted Deno follows it before it opens.) */
 function openHere(file, flags, mode) {
   const fd = openSync(file, flags | constants.O_NOFOLLOW, mode);
@@ -62,6 +69,7 @@ export class File extends Component {
     if (!(o.max > 0) || !(o.poll > 0)) throw new Error("<wcs-server-file>: max and poll are numbers");
     return { ...o, json: kind === "json" };
   }
+  static rooms(attrs, where) { return roomsAt(attrs.path, where); }
   constructor(attrs, where) {
     super();
     const o = File.check(attrs, where);
@@ -223,6 +231,7 @@ export class Uploads extends Files {
     const o = { ...Files.look("wcs-server-uploads", attrs, where, false), ...taken(attrs, where, no) };
     return o;
   }
+  static rooms(attrs, where) { return roomsAt(attrs.path, where); }
   constructor(attrs, { dir, room, hub, bound }) {
     const o = Uploads.check(attrs, { dir, room });
     super({ ...o, hub, list: bound?.files });

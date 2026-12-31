@@ -39,6 +39,14 @@ export class Paths {
     for (const e of this.out) if (under(e, path) && e !== path) this.walk(c, null, e.slice(path.length + 1).split("."), path, false);
     return this.gate ? this.gate.give(path, c) : c;
   }
+  /** Whether `v`, for `path`, has something that is left out. */
+  mixed(v: any, path: string): boolean {
+    const out = this.out.filter((e) => under(e, path) && e !== path);
+    if (!out.length || v === null || typeof v !== "object") return false;
+    const c = clone(v);
+    for (const e of out) this.walk(c, null, e.slice(path.length + 1).split("."), path, false);
+    return JSON.stringify(c) !== JSON.stringify(v);
+  }
   /** `v` for `path`, with what is left out taken from what this side has there. */
   graft(v: any, local: any, path: string): any {
     for (const e of this.out) if (under(e, path) && e !== path) this.walk(v, local, e.slice(path.length + 1).split("."), path, true);

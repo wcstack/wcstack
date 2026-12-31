@@ -1,5 +1,5 @@
 // Research prototype: what is kept in SQLite. Runs anywhere a host gives it one (`where.sql`).
-import { Component, declare, NAME, columnsOf, indexesOf, kept, refused, textual } from "./base.mjs";
+import { Component, declare, NAME, columnsOf, indexesOf, kept, missing, refused, textual } from "./base.mjs";
 
 /**
  * What a host gives the tables (`where.sql`): `open(file)` a connection, `place(tag, path, where)` where the file is, `files` the open ones.
@@ -71,6 +71,10 @@ export class Sqlite extends Component {
     };
     return { query, alone: (_name, text, args) => query(text, args), async make(all) { together(db, () => { for (const q of all) db.exec(q); }); } };
   }
+  /** What is wrong with the table is seen at the start, not when somebody enters the first room. */
+  static start(attrs, where) { new Sqlite(attrs, where).close(); }
+  /** The rooms that have rows. */
+  static async rooms(attrs, where) { const c = attrs["room-column"]; return c ? (await Sqlite.plain(attrs, where).query(`SELECT DISTINCT ${c} AS room FROM ${attrs.table}`, [])).map((r) => r.room) : []; }
   constructor(attrs, where) {
     super();
     const { sql, file, table, key, columns, cols, names, indexes, roomColumn, poll } = Sqlite.check(attrs, where);
@@ -87,6 +91,12 @@ export class Sqlite extends Component {
       db.exec(`CREATE TABLE IF NOT EXISTS ${table} (${columns}, ${roomColumn ? `${roomColumn} text not null, ` : ""}PRIMARY KEY (${keys}))`);
       const has = db.prepare(`SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk`).all(table).map((r) => r.name);
       if (has.join() !== keys.join()) throw new Error(`<wcs-server-sqlite table="${table}">: it was made with the key (${has}), and needs (${keys}): make it anew and copy the rows`);
+      const no = (why) => { throw new Error(`<wcs-server-sqlite table="${table}">: ${why}`); };
+      const there = db.prepare("SELECT name, type, \"notnull\" AS must, dflt_value AS other, pk FROM pragma_table_info(?)").all(table).map((c) => ({ name: c.name, type: c.type, must: !!c.must && c.other === null && !c.pk }));
+      for (const c of missing(no, there, cols, roomColumn ? [roomColumn] : [], () => !!db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get(), where.empty)) {
+        // (two servers over one file: the other one may have been first)
+        try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${c.name} ${c.type} ${c.rest}`); } catch (e) { if (!/duplicate column/i.test(e.message)) no(`"${c.name}" is new, and cannot be added: ${e.message}`); }
+      }
       // (the room first, the key last: as the queries filter and sort)
       for (const x of indexes) db.exec(`CREATE INDEX IF NOT EXISTS ${[table, ...x].join("_")} ON ${table} (${[...(roomColumn ? [roomColumn] : []), ...x, key]})`);
       return { texts: new Map(), sql: {
@@ -163,6 +173,7 @@ export class Session extends Component {
         use: db.prepare("UPDATE session SET used = ? WHERE id = ? AND name = ?"),
         del: db.prepare("DELETE FROM session WHERE id = ? AND name = ?"),
         old: db.prepare("DELETE FROM session WHERE used <= ?"),
+        rooms: db.prepare("SELECT DISTINCT id FROM session WHERE used > ?"),
       };
       let next = 0;
       return { sql, keep, tick() {
@@ -180,6 +191,10 @@ export class Session extends Component {
     if (o.sql.alone) return void o.sql.until(o.days * 86400_000);
     Session.#join(o, { changed() {} }).tick();
   }
+  static rooms(attrs, where) {
+    const o = Session.check(attrs, where), c = Session.#join(o, { changed() {} });
+    return c.sql.rooms.all(Date.now() - c.keep).map((r) => r.id);
+  }
   constructor(attrs, where) {
     super();
     const o = Session.check(attrs, where), { room, hub, bound, first } = where;
@@ -191,10 +206,11 @@ export class Session extends Component {
     this.#fits = (v) => hub?.fits(this.#name, v) ?? true;
     this.#file = Session.#join(o, this);
     this.#text = this.#read();
-    // (what is over stays over: only what is still kept is kept longer)
-    if (this.#text !== null) this.use();
   }
-  use() { this.#file.sql.use.run(Date.now(), this.#room, this.#name); }
+  #here = false;
+  /** Somebody is here (not only the server's clock): what is kept is kept longer. (What is over stays over.) */
+  visited() { this.#here = true; this.use(); }
+  use() { if (this.#here && this.#text !== null) this.#file.sql.use.run(Date.now(), this.#room, this.#name); }
   #read() { return this.#file.sql.get.get(this.#room, this.#name, Date.now() - this.#file.keep)?.value ?? null; }
   /** Another process of this app wrote it? (Forgotten there while somebody is here: it is written again with the next change.) */
   changed() {

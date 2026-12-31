@@ -8,13 +8,17 @@ param location string = resourceGroup().location
 @description('For an app with files: a storage account in this group, with a private container "files"')
 param storageAccount string = ''
 
-resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' existing = if (storageAccount != '') { name: storageAccount }
+resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' existing = if (storageAccount != '') { name: storageAccount
+  resource blobs 'blobServices' existing = { name: 'default'
+    resource files 'containers' existing = { name: 'files' }
+  }
+}
 // (made before the app: its first start already uses it)
 resource who 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = { name: 'cart', location: location }
-// Storage Blob Data Contributor, for this app alone: no key
+// Storage Blob Data Contributor, for this app and this one container: no key
 resource mayStore 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (storageAccount != '') {
-  name: guid(resourceGroup().id, storageAccount, 'cart')
-  scope: storage
+  name: guid(resourceGroup().id, storageAccount, 'files', 'cart')
+  scope: storage::blobs::files
   properties: { principalId: who.properties.principalId, principalType: 'ServicePrincipal', roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe') }
 }
 

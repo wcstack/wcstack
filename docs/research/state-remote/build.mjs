@@ -12,8 +12,9 @@ import "./src/element"; import { bootstrapState } from "./src/exports"; import {
 import { remote, installRemote } from "./src/features/remote";
 import { createRemoteCoreProxy, WebSocketClientTransport } from "@wc-bindable/remote";
 installFeatures([remote]);
+// (what a page is sent first is all it shares, however much that is: only what it sends is held to 1 MiB)
 installRemote((url, decl, onPatch, onClose) => {
-  const ws = new WebSocket(url + location.search), p = createRemoteCoreProxy(decl as any, new WebSocketClientTransport(ws));
+  const ws = new WebSocket(url + location.search), p = createRemoteCoreProxy(decl as any, new WebSocketClientTransport(ws, { maxFrameBytes: 64 << 20 }));
   const ev = (p as any).constructor.wcBindable.properties[0];
   p.addEventListener(ev.event, (e: any) => onPatch(ev.getter ? ev.getter(e) : e.detail));
   ws.addEventListener("close", (e) => onClose(e.code));

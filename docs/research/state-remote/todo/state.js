@@ -1,6 +1,6 @@
 export default {
   // shared with everyone; the rest (draft, show, editing) is each page's own
-  $remote: { paths: ["items", "!items.*.editing", "cleanedAt"], commands: ["clearDone"], status: "sync" },
+  $remote: { paths: ["items", "!items.*.editing", "cleanedAt"], status: "sync" },
   $listKeys: { items: "id" },
   $eventTokens: ["cleanup", "posted"],
   $on: {

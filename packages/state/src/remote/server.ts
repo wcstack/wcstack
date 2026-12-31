@@ -31,6 +31,8 @@ export interface HubOptions {
 }
 /** How much of the changes is kept, in characters. */
 const LOG = 4 << 20;
+/** How many pages are remembered that are not here: by what each has sent, a change sent again is known. */
+const PAGES = 10_000;
 const hubs = new WeakMap<Engine, StateHub>();
 let installed = false;
 
@@ -213,6 +215,8 @@ export class StateHub {
   }
   /** Whether `v` is as access.shape says at `path`: what was kept before the shape was changed may not be. */
   "fits"(path: string, v: unknown): boolean { let fits = true; this.boundary.give(path, clone(v), () => { fits = false; }); return fits; }
+  /** Whether a row's field at `path` (`items.*.note`) may have no value: a column that is new has none in the rows there are. */
+  "empty"(path: string): boolean { return this.boundary.empty(path); }
   /** Whether `path` is a table of `$remote.windows`: read by its queries only. */
   "isTable"(path: string): boolean { return this.windowed.has(path); }
   /** Whether something is still being judged or saved. */
@@ -409,10 +413,13 @@ export class StateHub {
     s.page = who;
     s.id = id;
     const user = this.profile(s.user), refused = this.refused.get(who) ?? [];
+    // (null: a page this server does not know, or no more: what it sent before may have been done)
+    const acked = this.acked.get(who) ?? null;
+    this.remember(who, 0);
     if (at?.[0] === this.run && at[1] <= this.rev && at[1] >= this.rev - this.log.length) {
-      return { "run": this.run, "rev": this.rev, "patches": this.log.slice(this.log.length - (this.rev - at[1])).map(({ size: _, ...p }) => ({ ...p, "client": null })), "acked": this.acked.get(who) ?? 0, "refused": refused, "user": user };
+      return { "run": this.run, "rev": this.rev, "patches": this.log.slice(this.log.length - (this.rev - at[1])).map(({ size: _, ...p }) => ({ ...p, "client": null })), "acked": acked, "refused": refused, "user": user };
     }
-    return { "run": this.run, "rev": this.rev, "state": Object.fromEntries(Object.entries(clone(this.rep.agreed)).filter(([k]) => !this.windowed.has(k))), "acked": this.acked.get(who) ?? 0, "refused": refused, "user": user };
+    return { "run": this.run, "rev": this.rev, "state": Object.fromEntries(Object.entries(clone(this.rep.agreed)).filter(([k]) => !this.windowed.has(k))), "acked": acked, "refused": refused, "user": user };
   }
   private look(s: StateSession, { list, query }: Look): unknown {
     s.asked.set(list, query);
@@ -494,6 +501,8 @@ export class StateHub {
       const path = patternOf(op[1]);
       if (this.rep.paths.cover(path) !== "in") return `not a shared path: ${path}`;
       if (this.engine.patterns.peek(path)?.getter) return `computed: ${path}`;
+      // (a page never sends what is each side's own; let in here, everybody else would be sent it)
+      if (op[0] === "=" ? this.rep.paths.mixed(op[2], path) : op[4].some(([, r]) => this.rep.paths.mixed(r, `${path}.*`))) return `has what is not shared: ${path}`;
       // (where a row of a table is, is the query's business; and a page cannot see that a key is taken)
       if (op[0] === "~" && this.windowed.has(path)) {
         const k = op[2], gone = new Set(op[3]), had = new Set(doc[path].map((r: any) => r[k]));
@@ -829,9 +838,18 @@ export class StateHub {
       "remove": (...keys: unknown[]) => change("remove", ["~", [list], T.key, keys.flat(), []]),
     };
   }
+  /** A page, and its last change that was answered. (The one heard of last is the last one here; those that left long ago are forgotten.) */
+  private remember(who: string, seq: number): void {
+    const n = Math.max(seq, this.acked.get(who) ?? 0);
+    this.acked.delete(who);
+    this.acked.set(who, n);
+    if (this.acked.size <= PAGES + 1000) return;
+    const here = new Set([...this.sessions].map((s) => s.page));
+    for (const p of this.acked.keys()) { if (this.acked.size <= PAGES) break; if (!here.has(p)) this.acked.delete(p); }
+  }
   private end(job: Job, error: unknown): void {
     if (job.who !== null) {
-      this.acked.set(job.who, Math.max(job.seq, this.acked.get(job.who) ?? 0));
+      this.remember(job.who, job.seq);
       if (error !== null) {
         const all = [...(this.refused.get(job.who) ?? []), [job.seq, error instanceof Refusal ? error.message : "failed"] as [number, string]].slice(-20);
         // (the page heard of last is the last one here)

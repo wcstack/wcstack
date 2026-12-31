@@ -104,10 +104,10 @@ export const uploadsIn = (Rows) => class BucketUploads extends Intake {
     const o = BucketUploads.check(attrs, where), ledger = Ledger.of({ ...o, db: Rows.plain(o.inner, where) }, where);
     await ledger.make();
     await Rows.start?.(o.inner, where);
-    if (!Rows.start) new Rows(o.inner, where).close();
     if (!where.sql?.alone) await ledger.try();
     await ledger.watch();
   }
+  static rooms(attrs, where) { return Rows.rooms(BucketUploads.check(attrs, where).inner, where); }
   static end() { Ledger.end(); return Rows.end?.(); }
   #rows; #room_; #ledger; #gone = new Map();
   ready;

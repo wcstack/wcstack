@@ -1,7 +1,7 @@
 // Research prototype: the environment, the clock and the outside. Runs anywhere.
 import { timingSafeEqual } from "node:crypto";
 import { NotSaved, receiver } from "../dist/server.mjs";
-import { Component, declare, NAME } from "./base.mjs";
+import { Component, declare, NAME, sleep } from "./base.mjs";
 
 /**
  * `<wcs-server-env name type default public>`: `value` is that one variable, read once. It is the server's own: bound to a path the pages
@@ -31,36 +31,48 @@ export class Schedule extends Component {
   static wcBindable = declare(["fired"]);
   /** Several servers over one database would each do it. */
   static alone = "a webhook called by the cloud's scheduler";
-  #timer; #next;
-  constructor({ every, at }, { timer } = {}) {
+  static check(attrs) { Schedule.next(attrs)(); }
+  /** One clock for all rooms (app.mjs): its name, and how long until it is due. */
+  static clock(attrs, bound) { return { key: `schedule ${attrs.every ?? attrs.at} ${JSON.stringify(bound)}`, next: Schedule.next(attrs) }; }
+  static next({ every, at }) {
+    const no = () => { throw new Error('<wcs-server-schedule>: every="60000" (ms) or at="03:00"'); };
+    if ((every === undefined) === (at === undefined)) no();
+    if (every !== undefined) return () => (+every >= 1 ? +every : no());
+    const [h, m] = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(at)?.slice(1).map(Number) ?? no();
+    // (a timer may be a millisecond early: that is this time, not the next)
+    return () => { const now = new Date(), d = new Date(now); d.setHours(h, m, 0, 0); if (d - now < 1000) d.setDate(d.getDate() + 1); return d - now; };
+  }
+  #stop;
+  constructor(attrs, { timer, bound } = {}) {
     super();
-    this.#next = () => {
-      let ms = +every;
-      if (at) { const [h, m] = at.split(":").map(Number), d = new Date(); d.setHours(h, m, 0, 0); if (d <= new Date()) d.setDate(d.getDate() + 1); ms = d - new Date(); }
-      if (!(ms > 0)) throw new Error("<wcs-server-schedule>: every= or at=");
-      return ms;
-    };
-    const fire = () => { this.tell("fired", { at: Date.now() }); };
-    // (a host that sleeps wakes itself)
-    if (timer) return void timer(`schedule ${every ?? at}`, this.#next, fire);
-    const wait = () => { this.#timer = setTimeout(() => { wait(); fire(); }, this.#next()); };
+    const { key, next } = Schedule.clock(attrs, bound);
+    // (done once what its handlers wrote is saved, or refused)
+    const fire = () => { const waits = []; this.dispatchEvent(Object.assign(new CustomEvent("wcs-server:fired", { detail: { at: Date.now() } }), { waitUntil: (p) => waits.push(p) })); return Promise.allSettled(waits); };
+    // (a host that sleeps wakes itself, and with rooms the clock is the app's: a room nobody is in has its turn, too)
+    if (timer) return void timer(key, next, fire);
+    const wait = () => { this.#stop = sleep(next(), () => { wait(); fire(); }); };
     wait();
   }
-  close() { clearTimeout(this.#timer); }
+  close() { this.#stop?.(); }
 }
 
 /** `<wcs-server-webhook url token-env shape>`: `received` with the body, built by `receive.<shape>` of access.js. No token or no shape: it does not start. */
 export class Webhook extends Component {
   static attributes = ["url", "token-env", "shape"];
   static wcBindable = declare(["received"]);
-  constructor({ url, "token-env": env, shape }, { routes, room, access }) {
-    super();
-    if (room) throw new Error("<wcs-server-webhook>: not with rooms yet");
+  static check({ url, "token-env": env, shape }, { room, access }) {
+    const no = (why) => { throw new Error(`<wcs-server-webhook>: ${why}`); };
+    if (room) no("not with rooms yet");
+    if (!/^\/[\w/-]+$/.test(url ?? "") || url === "/wcs-state" || url === "/wcs-health") no("url= is an address of its own, like /hooks/orders");
     const token = process.env[env];
-    if (!token) throw new Error(`<wcs-server-webhook>: the environment has no ${env}`);
+    if (!token) no(`the environment has no ${env}`);
     const of = new Map(Object.entries(access.receive ?? {})).get(shape);
-    if (!of) throw new Error(`<wcs-server-webhook>: access.js has no receive.${shape}`);
-    const receive = receiver(of);
+    if (!of) no(`access.js has no receive.${shape}`);
+    return { url, token, of };
+  }
+  constructor(attrs, where) {
+    super();
+    const { url, token, of } = Webhook.check(attrs, where), receive = receiver(of), { routes } = where;
     routes.set(url, async (req) => {
       const got = Buffer.from(req.headers.get("authorization") ?? ""), want = Buffer.from(`Bearer ${token}`), say = (status) => new Response(null, { status });
       if (req.method !== "POST") return say(405);

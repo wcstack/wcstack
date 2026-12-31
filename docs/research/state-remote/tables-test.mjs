@@ -36,7 +36,7 @@ class Table extends EventTarget {
   }
   tell() { this.dispatchEvent(new Event("rows")); }
 }
-const definition = () => ({ $remote: { paths: ["note"], windows: { items: { query: "ask", total: "count" } }, commands: ["bump", "swap"] }, $listKeys: { items: "id" }, $eventTokens: ["hook"],
+const definition = () => ({ $remote: { paths: ["note"], windows: { items: { query: "ask", total: "count" } } }, $listKeys: { items: "id" }, $eventTokens: ["hook"],
   $on: { hook(state, e) { state.items = state.items.concat({ id: e.detail, owner: "srv", text: e.detail, n: 1, secret: "H" }); } },
   items: [], count: 0, note: "", ask: null });
 const own = ({ user, row, next }) => (row ?? next).owner === user.id;

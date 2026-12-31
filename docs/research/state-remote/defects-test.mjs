@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
-process.env.SESSION_KEY = "test key";
+process.env.SESSION_KEY = "a key for the tests, long enough.";
 process.env.PG_BEAT ??= "300";
 process.env.RECHECK = "30";
 process.env.UPLOADS_STILL = "300";
@@ -163,8 +163,9 @@ const O = "http://127.0.0.1", ask = (app, path, id) => app.serve(new Request(O +
 { // who lets everybody in
   const was = 'authenticate: () => ({ user: { id: "guest" }, expires: Infinity }),';
   ok("async authenticate: the app does not start", /authenticate answers at once/.test(await fails(() => openApp(copy("todo", { "access.js": [[was, "authenticate: async () => null,"]] }))) ?? ""));
-  const app = await openApp(copy("todo", { "access.js": [[was, "authenticate: () => Promise.resolve(null),"]] })), r = await app.serve(new Request(`${O}/`), undefined).catch((e) => e), closed = [];
-  const { Socket } = await import("./app.mjs"), socket = new Socket({ send: (t) => closed.push(t), close: (c) => closed.push(c) }); await app.connect(new Request(`${O}/wcs-state`), socket);
+  const app = await openApp(copy("todo", { "access.js": [[was, "authenticate: (req) => (req.headers.has(\"cookie\") ? Promise.resolve(null) : null),"]] })), late = () => ({ headers: { cookie: "a=b" } }), r = await app.serve(new Request(`${O}/`, late()), undefined).catch((e) => e), closed = [];
+  const { Socket } = await import("./app.mjs"), socket = new Socket({ send: (t) => closed.push(t), close: (c) => closed.push(c) }); await app.connect(new Request(`${O}/wcs-state`, late()), socket);
+  ok("... nor with a promise from it", /it is not waited for/.test(await fails(() => openApp(copy("todo", { "access.js": [[was, "authenticate: () => Promise.resolve(null),"]] }))) ?? ""));
   ok("a promise from it lets nobody in: neither the page nor the connection", !(r instanceof Response && r.ok) && J(closed) === "[1011]", r instanceof Response ? r.status : r?.message, closed); await app.end(0);
 }
 { // another person's page

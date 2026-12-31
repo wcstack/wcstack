@@ -1,13 +1,15 @@
 // Research prototype: what is kept in PostgreSQL (Amazon RDS / Aurora, Cloud SQL, Azure Database for PostgreSQL): for an app on several
 // servers at once. What was read is compared with what is there before it is written over; who else has it is told by NOTIFY.
 import pg from "pg";
-import { columnsOf, Component, declare, indexesOf, kept, NAME, refused, textual } from "./base.mjs";
+import { columnsOf, Component, declare, indexesOf, kept, missing, NAME, refused, textual } from "./base.mjs";
 
 const CHANNEL = "wcs_state", TYPES = { text: `text COLLATE "C"`, integer: "bigint", real: "double precision", boolean: "boolean" };
 // (`integer` is 64 bits here as in SQLite, and a number in the state)
 const types = { getTypeParser: (oid, format) => (oid === 20 ? Number : pg.types.getTypeParser(oid, format)) };
 /** How often the connection that listens is asked whether it is there (ms), and how long it may take to answer. */
 const BEAT = +(process.env.PG_BEAT ?? 10_000);
+/** A column as it is written: PostgreSQL makes `createdAt` another name without the quotes. */
+const q = (name) => `"${name}"`;
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 /** The connections to one database, and who in this process has what of it. */
@@ -135,15 +137,20 @@ export class Postgres extends Component {
   }
   static async start(attrs, where) {
     const { link, table, key, cols, indexes, roomColumn } = Postgres.check(attrs, where), keys = roomColumn ? [key, roomColumn] : [key];
+    const no = (why) => { throw new Error(`<wcs-server-postgres table="${table}">: ${why}`); }, of = (c) => `${q(c.name)} ${TYPES[c.type]} ${c.rest}`, room = roomColumn && q(roomColumn);
     // (`wcs_at`: the order they came in, which SQLite has as `rowid`; an index has empty values where SQLite has them, first)
-    await link.make([
-      `CREATE TABLE IF NOT EXISTS ${table} (${[...cols.map((c) => `${c.name} ${TYPES[c.type]} ${c.rest}`), ...(roomColumn ? [`${roomColumn} text NOT NULL`] : []), "wcs_at bigint GENERATED ALWAYS AS IDENTITY", `PRIMARY KEY (${keys})`].join(", ")})`,
-      ...(roomColumn ? [`CREATE INDEX IF NOT EXISTS ${table}_${roomColumn} ON ${table} (${roomColumn}, wcs_at)`] : []),
-      ...indexes.map((x) => `CREATE INDEX IF NOT EXISTS ${[table, ...x].join("_")} ON ${table} (${[...(roomColumn ? [roomColumn] : []), ...[...x, key].map((n) => `${n} NULLS FIRST`)]})`),
-    ]);
+    await link.make([`CREATE TABLE IF NOT EXISTS ${table} (${[...cols.map(of), ...(roomColumn ? [`${room} text NOT NULL`] : []), "wcs_at bigint GENERATED ALWAYS AS IDENTITY", `PRIMARY KEY (${keys.map(q)})`].join(", ")})`]);
     const has = (await link.query("SELECT a.attname AS name FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) WHERE i.indrelid = to_regclass($1) AND i.indisprimary ORDER BY array_position(i.indkey::int2[], a.attnum)", [table])).map((r) => r.name);
-    if (has.join() !== keys.join().toLowerCase()) throw new Error(`<wcs-server-postgres table="${table}">: it has the key (${has}), and needs (${keys}): ALTER TABLE ${table} DROP CONSTRAINT …, ADD PRIMARY KEY (${keys})`);
+    if (has.join() !== keys.join()) throw new Error(`<wcs-server-postgres table="${table}">: it has the key (${has}), and needs (${keys}): ALTER TABLE ${table} DROP CONSTRAINT …, ADD PRIMARY KEY (${keys})`);
+    const there = await link.query("SELECT attname AS name, format_type(atttypid, atttypmod) AS type, attnotnull AND NOT atthasdef AND attidentity = '' AS must FROM pg_attribute WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped", [table]);
+    const [{ some }] = await link.query(`SELECT EXISTS (SELECT 1 FROM ${table}) AS some`);
+    for (const c of missing(no, there, cols, [roomColumn, "wcs_at"], () => some, where.empty)) await link.make([`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${of(c)}`]).catch((e) => no(`"${c.name}" is new, and cannot be added: ${e.message}`));
+    await link.make([
+      ...(roomColumn ? [`CREATE INDEX IF NOT EXISTS ${table}_${roomColumn} ON ${table} (${room}, wcs_at)`] : []),
+      ...indexes.map((x) => `CREATE INDEX IF NOT EXISTS ${[table, ...x].join("_")} ON ${table} (${[...(roomColumn ? [room] : []), ...[...x, key].map((n) => `${q(n)} NULLS FIRST`)]})`),
+    ]);
   }
+  static async rooms(attrs, where) { const { link, table, roomColumn } = Postgres.check(attrs, where); return roomColumn ? (await link.query(`SELECT DISTINCT ${q(roomColumn)} AS room FROM ${table}`)).map((r) => r.room) : []; }
   static end = Link.end;
   /** Where a row is in the order they came in. */
   #at = new WeakMap();
@@ -162,10 +169,10 @@ export class Postgres extends Component {
     this.ready = (async () => { await this.#o.link.heard(); if (this.#whole) await this.#turns.take(async () => { this.#rows = await this.#all(); }); })();
   }
   /** `WHERE` of this room's rows, and its value. */
-  #mine(args) { return this.#room === null ? "TRUE" : `${this.#o.roomColumn} = $${args.push(this.#room)}`; }
-  #out(r) { return Object.fromEntries(this.#o.cols.map((c) => [c.name, r[c.name]])); }
+  #mine(args) { return this.#room === null ? "TRUE" : `${q(this.#o.roomColumn)} = $${args.push(this.#room)}`; }
+  #out(r) { return Object.fromEntries(this.#o.cols.map((c) => [c.name, c.bool ? !!r[c.name] : r[c.name]])); }
   #same(a, b) { const of = (r) => r && JSON.stringify(this.#o.cols.map((c) => (c.bool ? !!r[c.name] : r[c.name] ?? null))); return of(a) === of(b); }
-  async #all() { const args = []; return (await this.#o.link.query(`SELECT ${this.#o.names}, wcs_at FROM ${this.#o.table} WHERE ${this.#mine(args)} ORDER BY wcs_at`, args)).map((r) => { const row = this.#out(r); this.#at.set(row, r.wcs_at); return row; }); }
+  async #all() { const args = []; return (await this.#o.link.query(`SELECT ${this.#o.names.map(q)}, wcs_at FROM ${this.#o.table} WHERE ${this.#mine(args)} ORDER BY wcs_at`, args)).map((r) => { const row = this.#out(r); this.#at.set(row, r.wcs_at); return row; }); }
   /** Another server, or another room here with the same rows, wrote. */
   changed() {
     if (this.#closed || this.#asked) return;
@@ -180,40 +187,40 @@ export class Postgres extends Component {
     }).catch((e) => { console.error(e.message); setTimeout(() => this.changed(), 1000); });
   }
   get rows() { return this.#rows.map((r) => ({ ...r })); }
-  async get(keys) { const args = [keys]; return (await this.#o.link.query(`SELECT ${this.#o.names} FROM ${this.#o.table} WHERE ${this.#o.key} = ANY($1) AND ${this.#mine(args)}`, args)).map((r) => this.#out(r)); }
+  async get(keys) { const args = [keys]; return (await this.#o.link.query(`SELECT ${this.#o.names.map(q)} FROM ${this.#o.table} WHERE ${q(this.#o.key)} = ANY($1) AND ${this.#mine(args)}`, args)).map((r) => this.#out(r)); }
   /** (as `Sqlite.find`: the names are the shape's, the values are bound) */
   async find({ where, order, offset, limit }, total) {
     const { link, table, key, names } = this.#o, args = [], test = { is: (f, v) => `${f} IS NOT DISTINCT FROM ${v}`, contains: (f, v) => `strpos(lower(${f}), lower(${v})) > 0`, from: (f, v) => `${f} >= ${v}`, to: (f, v) => `${f} <= ${v}` };
-    const filter = [this.#mine(args), ...where.map(([f, how, v]) => test[how](f, `$${args.push(v)}`))].join(" AND "), counting = [...args];
-    const by = (f, down) => `${f} ${down ? "DESC NULLS LAST" : "ASC NULLS FIRST"}`;
+    const filter = [this.#mine(args), ...where.map(([f, how, v]) => test[how](q(f), `$${args.push(v)}`))].join(" AND "), counting = [...args];
+    const by = (f, down) => `${q(f)} ${down ? "DESC NULLS LAST" : "ASC NULLS FIRST"}`;
     const sort = order.length ? [...order.map(([f, down]) => by(f, down)), by(key, order.at(-1)[1])] : ["wcs_at"];
     const page = `${limit >= 0 && limit !== null ? ` LIMIT $${args.push(limit)}` : ""} OFFSET $${args.push(offset)}`;
     const [rows, n] = await Promise.all([
-      link.query(`SELECT ${names} FROM ${table} WHERE ${filter} ORDER BY ${sort}${page}`, args),
+      link.query(`SELECT ${names.map(q)} FROM ${table} WHERE ${filter} ORDER BY ${sort}${page}`, args),
       total ? link.query(`SELECT count(*) AS n FROM ${table} WHERE ${filter}`, counting) : null,
     ]);
     return { rows: rows.map((r) => this.#out(r)), total: n ? n[0].n : null };
   }
   save({ put, del }) {
-    const { link, table, key, cols, names, roomColumn } = this.#o;
+    const { link, table, key, cols, names, roomColumn } = this.#o, K = q(key), room = roomColumn && q(roomColumn);
     // (what is no text to PostgreSQL)
     if (put.some(({ row }) => !textual(row, names))) throw refused("constraint");
     return this.#turns.take(async () => {
       const came = new Map();
       try {
-        await link.together(this.#name, this, async (q) => {
+        await link.together(this.#name, this, async (run) => {
           const was = new Map([...del.map((d) => [d.key, d.was]), ...put.map((p) => [p.row[key], p.was])]);
           const args = [[...was.keys()]];
           // (in one order: two servers do not wait for each other)
-          const there = new Map((await q(`SELECT ${names} FROM ${table} WHERE ${key} = ANY($1) AND ${this.#mine(args)} ORDER BY ${key} FOR UPDATE`, args)).rows.map((r) => [r[key], r]));
+          const there = new Map((await run(`SELECT ${names.map(q)} FROM ${table} WHERE ${K} = ANY($1) AND ${this.#mine(args)} ORDER BY ${K} FOR UPDATE`, args)).rows.map((r) => [r[key], r]));
           for (const [k, w] of was) if (!this.#same(there.get(k), w)) throw { stale: true };
-          const from = `jsonb_to_recordset($1::jsonb) AS x(${cols.map((c) => `${c.name} ${TYPES[c.type]}`)}, wcs_n bigint)`, json = (rows) => JSON.stringify(rows.map(({ row }, i) => ({ ...Object.fromEntries(cols.map((c) => [c.name, c.bool ? !!row[c.name] : row[c.name] ?? null])), wcs_n: i })));
-          if (del.length) { const a = [del.map((d) => d.key)]; await q(`DELETE FROM ${table} WHERE ${key} = ANY($1) AND ${this.#mine(a)}`, a); }
+          const from = `jsonb_to_recordset($1::jsonb) AS x(${cols.map((c) => `${q(c.name)} ${TYPES[c.type]}`)}, wcs_n bigint)`, json = (rows) => JSON.stringify(rows.map(({ row }, i) => ({ ...Object.fromEntries(cols.map((c) => [c.name, c.bool ? !!row[c.name] : row[c.name] ?? null])), wcs_n: i })));
+          if (del.length) { const a = [del.map((d) => d.key)]; await run(`DELETE FROM ${table} WHERE ${K} = ANY($1) AND ${this.#mine(a)}`, a); }
           const old = put.filter((p) => p.was), fresh = put.filter((p) => !p.was);
-          if (old.length && names.length > 1) { const a = [json(old)]; await q(`UPDATE ${table} AS t SET ${names.filter((n) => n !== key).map((n) => `${n} = x.${n}`)} FROM ${from} WHERE t.${key} = x.${key} AND ${this.#mine(a)}`, a); }
+          if (old.length && names.length > 1) { const a = [json(old)]; await run(`UPDATE ${table} AS t SET ${names.filter((n) => n !== key).map((n) => `${q(n)} = x.${q(n)}`)} FROM ${from} WHERE t.${K} = x.${K} AND ${this.#mine(a)}`, a); }
           if (fresh.length) {
             const a = [json(fresh)], r = this.#room === null ? "" : `, $${a.push(this.#room)}`;
-            const n = await q(`INSERT INTO ${table} (${names}${roomColumn ? `, ${roomColumn}` : ""}) SELECT ${names.map((c) => `x.${c}`)}${r} FROM ${from} ORDER BY x.wcs_n ON CONFLICT (${key}${roomColumn ? `, ${roomColumn}` : ""}) DO NOTHING RETURNING ${key}, wcs_at`, a);
+            const n = await run(`INSERT INTO ${table} (${names.map(q)}${room ? `, ${room}` : ""}) SELECT ${names.map((c) => `x.${q(c)}`)}${r} FROM ${from} ORDER BY x.wcs_n ON CONFLICT (${K}${room ? `, ${room}` : ""}) DO NOTHING RETURNING ${K}, wcs_at`, a);
             for (const r of n.rows) came.set(r[key], r.wcs_at);
             // (it came in this moment)
             if (n.rowCount !== fresh.length) throw { stale: true };
@@ -271,16 +278,18 @@ export class PostgresSession extends Component {
     this.#first = first?.(this.#name);
     this.#fits = (v) => hub?.fits(this.#name, v) ?? true;
     this.#link.join(this.#key, this);
-    PostgresSession.#here.add(this);
     this.ready = (async () => {
       await this.#link.heard();
       await this.#turns.take(async () => {
         const id = [this.#room, this.#name];
         await this.#link.query(`DELETE FROM ${this.#table} WHERE id = $1 AND name = $2 AND used <= now() - make_interval(secs => $3)`, [...id, this.#days * 86400]);
-        this.#text = (await this.#link.query(`UPDATE ${this.#table} SET used = now() WHERE id = $1 AND name = $2 RETURNING value`, id))[0]?.value ?? null;
+        this.#text = (await this.#link.query(`SELECT value FROM ${this.#table} WHERE id = $1 AND name = $2`, id))[0]?.value ?? null;
       });
     })();
   }
+  /** (as `Session.visited`) */
+  visited() { PostgresSession.#here.add(this); if (this.#text !== null) this.#link.query(`UPDATE ${this.#table} SET used = now() WHERE id = $1 AND name = $2`, [this.#room, this.#name]).catch((e) => console.error(e.message)); }
+  static async rooms(attrs, where) { const { link, table, days } = PostgresSession.check(attrs, where); return (await link.query(`SELECT DISTINCT id FROM ${table} WHERE used > now() - make_interval(secs => $1)`, [days * 86400])).map((r) => r.id); }
   get #key() { return `session ${this.#table} ${this.#room} ${this.#name}`; }
   changed() {
     this.#turns.take(async () => {

@@ -1,7 +1,7 @@
 const SIZE = 50;
 export default {
   // a table on the server: this page has the rows `itemQuery` names, and no others
-  $remote: { windows: { items: { query: "itemQuery", total: "itemTotal" } }, commands: ["restock"], status: "sync" },
+  $remote: { windows: { items: { query: "itemQuery", total: "itemTotal" } }, status: "sync" },
   $listKeys: { items: "id" },
   items: [], itemTotal: 0, sync: null,
   search: "", soldOut: false, order: "name", page: 0, name: "",

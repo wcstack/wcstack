@@ -5,7 +5,7 @@ import { RemoteShellProxy, WebSocketServerTransport } from "@wc-bindable/remote"
 const quiet = { warn() {}, error() {} }; const log = console.log; let logged = 0; console.error = () => { logged++; };
 const SECRET = "S3CRET"; let ran = [];
 const definition = () => ({
-  $remote: { paths: ["title", "user.name", "cards", "!cards.*.editing"], commands: ["rename", "leak", "boom"], windows: { stock: { query: "ask", total: "count" } } }, $listKeys: { cards: "id", stock: "id" },
+  $remote: { paths: ["title", "user.name", "cards", "!cards.*.editing"], windows: { stock: { query: "ask", total: "count" } } }, $listKeys: { cards: "id", stock: "id" },
   stock: [], ask: null, count: 0,
   title: "t", user: { name: "n", password: SECRET }, dbUrl: SECRET,
   cards: [{ id: "a", text: "A", tags: ["x"], n: 1, passwordHash: SECRET, editing: false }, { id: "b", text: "B", tags: [], n: null, passwordHash: SECRET, editing: false }],

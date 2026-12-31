@@ -1,5 +1,5 @@
 export default {
-  $remote: { paths: ["products", "cart", "orders"], commands: ["useCoupon", "order"], status: "sync" },
+  $remote: { paths: ["products", "cart", "orders"], status: "sync" },
   $listKeys: { products: "id", "cart.items": "id", orders: "id" },
   products: [], cart: { items: [], discount: 0 }, orders: [], coupon: null, sync: null,
   code: "", error: null,

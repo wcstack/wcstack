@@ -28,6 +28,8 @@ export function accepted(accept, no) {
   return set;
 }
 /** A sender that says nothing for this long (ms) is not waited for, nor one that is slower than this (bytes a second) after that. */
+/** How many parts a form may have. */
+const PARTS = 200;
 const STILL = +(process.env.UPLOADS_STILL ?? 10_000), PACE = 4096;
 /** What may be held in memory while it comes in: a host with less says so (`where.hold`). */
 const HOLD = 64 << 20;
@@ -83,7 +85,10 @@ export class Intake extends Component {
   /** (the list's own count: enough where one server has the files) */
   _room(row) {
     const here = [...this._files.values(), ...[...this._coming.values()].filter((r) => !this._files.has(r.id))];
-    return here.length < this._count && here.reduce((n, r) => n + r.size, row.size) <= this._total;
+    const ok = here.length < this._count && here.reduce((n, r) => n + r.size, row.size) <= this._total;
+    // (counted from this moment on: others ask in the same one)
+    if (ok) this._coming.set(row.id, row);
+    return ok;
   }
   get _total() { return this.#total; }
   async _take(req, user) {
@@ -130,7 +135,12 @@ export class Intake extends Component {
         if (!busy) all.push(r.value);
       }
     } catch { return say(400, "not a form"); } finally { clearTimeout(timer); }
-    return busy ? say(503, "busy") : new Blob(all);
+    if (busy) return say(503, "busy");
+    const body = Buffer.concat(all), mark = /;\s*boundary="?([^";]+)"?/i.exec(req.headers.get("content-type") ?? "")?.[1];
+    // (a form of a hundred thousand empty parts is read for a second, and nobody else is served meanwhile)
+    let parts = 0;
+    if (mark) for (let i = body.indexOf(`--${mark}`); i >= 0; i = body.indexOf(`--${mark}`, i + mark.length)) if (++parts > PARTS + 1) return say(400, `more than ${PARTS} parts`);
+    return body;
   }
   /** What to answer, once nothing of what was refused is left. */
   async #receive(body, req, user) {

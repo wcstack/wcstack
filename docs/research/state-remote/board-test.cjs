@@ -1,6 +1,6 @@
 // `npm run test:board` after `npm run build`: sign-in, rooms and rules in Chromium, and a client that lies. Needs playwright.
 const { chromium }=require('playwright'); const { spawn }=require('child_process'); const fs=require('fs'),os=require('os'),path=require('path'); const { DatabaseSync }=require('node:sqlite'); const WS=require('ws');
-process.env.SESSION_KEY='test key';
+process.env.SESSION_KEY='a key for the tests, long enough.';
 (async()=>{ const { cookieFor }=await import('./session-cookie.mjs'); const { createRemoteCoreProxy, WebSocketClientTransport }=await import('@wc-bindable/remote');
 // (the app imports ../session-cookie.mjs, so the copy keeps that shape)
 const T=fs.mkdtempSync(path.join(os.tmpdir(),'board-')); const D=T+'/board/'; fs.cpSync(__dirname+'/board',D,{recursive:true,filter:f=>!f.includes('data')}); fs.copyFileSync(__dirname+'/session-cookie.mjs',T+'/session-cookie.mjs');

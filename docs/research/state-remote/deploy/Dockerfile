@@ -20,19 +20,19 @@ FROM oven/bun:1-slim AS bun
 WORKDIR /srv
 COPY --from=files /srv ./
 USER bun
-ENV PORT=8080 CAGE=outside
+ENV PORT=8080 HOST=0.0.0.0 CAGE=outside
 CMD ["bun", "start.mjs", "app"]
 
 FROM denoland/deno:debian AS deno
 WORKDIR /srv
 COPY --from=files /srv ./
 USER deno
-ENV PORT=8080 DENO_NO_UPDATE_CHECK=1 DENO_DIR=/tmp/deno
+ENV PORT=8080 HOST=0.0.0.0 DENO_NO_UPDATE_CHECK=1 DENO_DIR=/tmp/deno
 CMD ["deno", "run", "-A", "start.mjs", "app"]
 
 FROM node:24-slim AS node
 WORKDIR /srv
 COPY --from=files /srv ./
 USER node
-ENV PORT=8080
+ENV PORT=8080 HOST=0.0.0.0
 CMD ["node", "start.mjs", "app"]

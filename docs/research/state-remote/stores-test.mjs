@@ -30,7 +30,7 @@ class Store extends EventTarget {
   outside(v, tell) { this.disk = v; this.had.add(J(v)); if (tell) { this.known = v; this.dispatchEvent(new CustomEvent("told", { detail: this.value })); } }
 }
 const definition = () => ({
-  $remote: { paths: ["items", "!items.*.secret", "note"], commands: ["both", "late", "fails"] }, $listKeys: { items: "id" }, $eventTokens: ["hook"],
+  $remote: { paths: ["items", "!items.*.secret", "note"] }, $listKeys: { items: "id" }, $eventTokens: ["hook"],
   $on: { async hook(state, e) { await null; state.items = state.items.concat({ id: e.detail, text: e.detail }); } },
   items: [], note: "", secretCount: 0,
 });

@@ -1,5 +1,5 @@
 export default {
-  $remote: { paths: ["cards", "notice"], commands: ["clearDone"], status: "sync" },
+  $remote: { paths: ["cards", "notice"], status: "sync" },
   $listKeys: { cards: "id" },
   cards: [], notice: "", sync: null, draft: "",
   get me() { return this.sync?.user?.id ?? null; },
