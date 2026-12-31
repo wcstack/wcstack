@@ -66,6 +66,7 @@ boundary does not work at all. This is on purpose a matter of structure: types s
   reference, a function or a promise. Every text and list has a limit.
 - `give` builds what goes out in the same way: a field the shape lacks is not sent, and is not lost when a page writes the object.
 - An error from the server's own code is logged there; the page is told `failed`. Only a `Refusal`, and a store's `reason`, is for the user.
+- Another way in than a page, a webhook for one, has the same boundary: `receiver(shape)` gives a function that builds the value from the body's text.
 - Rules read the values through a guard that throws at a name the shape does not have: a misspelt rule refuses.
 
 What it leaves to the app is in §7.

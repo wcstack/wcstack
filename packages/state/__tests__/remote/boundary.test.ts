@@ -2,7 +2,7 @@
  * boundary.test.ts — サーバーとの境界（hub/boundary.ts）と規則（hub/access.ts）: クライアントが送ったものは、宣言した形から組み立てた値としてしか入らない。
  */
 import { beforeEach, describe, expect, it } from "vitest";
-import { createStateHub, Refusal } from "../../src/hub";
+import { createStateHub, receiver, Refusal } from "../../src/hub";
 import { Boundary, Received } from "../../src/hub/boundary";
 import { fails, J, quiet, Rows } from "./support";
 
@@ -280,5 +280,16 @@ describe("規則（access.write）", () => {
     for (const [write, why] of [
       [{ nope: true }, /"nope" is not a shared path/], [["o"], /"o" is not a shared path/], [{ "note.*": true }, /needs \$listKeys "note"/], [{ items: { add: true } }, /are for rows/], [{ "items.*": { edit: true } }, /unknown "edit"/],
     ] as [any, RegExp][]) expect(() => made(write)).toThrow(why);
+  });
+});
+
+describe("receiver", () => {
+  it("ページのほかの入口（webhook の本文）も、形から組み立てた値だけを渡す", () => {
+    const read = receiver((t) => ({ title: t.text(5), tags: t.list(t.text(3), 2) }));
+    expect(read('{"title":"a","tags":["x"]}')).toEqual({ title: "a", tags: ["x"] });
+    expect(Object.keys(read('{"title":"a","tags":[]}') as object)).toEqual(["title", "tags"]);
+    for (const bad of ['{"title":"abcdef","tags":[]}', '{"title":"a"}', '{"title":"a","tags":[],"admin":1}', '{"title":"a","tags":[],"__proto__":{"x":1}}', "[]", "null"])
+      expect(() => read(bad), bad).toThrow(Refusal);
+    expect(() => read("{")).toThrow(SyntaxError);
   });
 });

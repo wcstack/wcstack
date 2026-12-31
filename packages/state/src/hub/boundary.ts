@@ -270,6 +270,11 @@ export const t = Object.freeze({
   /** The rows of a `$remote.windows` list, and what a page may ask of them: nothing is found or sorted by what is not named here. */
   "table": (of: Record<string, unknown>, options: TableOptions = {}): Type => new Table(new Fields(of), options),
 });
+/** For another way in than a page (a webhook's body): what `of` declares, built from a JSON text. Throws at anything else. */
+export function receiver(of: (types: typeof t) => unknown): (body: string) => unknown {
+  const at = type(of(t));
+  return (body) => at.take(JSON.parse(body), "body");
+}
 export type Shape = (types: typeof t) => Record<string, unknown>;
 
 export type Step = string | number | [field: string, key: unknown];
