@@ -8,6 +8,10 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+### Fixed
+
+- `@wcstack/devtools`: **docked to the right on a screen narrower than 420 px, the panel is as wide as the screen.** It kept its 420 px, and the start of the State pane was off the left edge, out of reach.
+
 ## [5.4.0] — 2026-12-30
 
 **5.4 draws a page in less time, and in more places.** `@wcstack/server-lite` reads a page once and draws it for each request, on Cloudflare Workers without a parser, and inside a server that is not Node (`mini_racer` in Ruby, QuickJS, goja). A server's own template is checked against the types of its state. Nothing that 5.0 – 5.3 document is removed, no default changes, and no package is new. `core.min.js` does not change. The record is in [docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) (Japanese). The VS Code extension 3.3.0 carries the lint change below.
