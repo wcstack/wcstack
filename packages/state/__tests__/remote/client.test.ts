@@ -115,13 +115,11 @@ describe("つながっている間", () => {
     c.save = async (v: any) => { await nap(20); saves.push(v); c.value = v; };
     const p = page(), q = page();
     await live(p, q);
-    for (let i = 1; i <= 30; i++) { p.s.note = "x".repeat(i); p.drain(); await nap(1); }
+    for (let i = 1; i <= 30; i++) { p.s.note = "x".repeat(i); p.drain(); }
     expect(p.s.sync.pending).toBe(2);
     expect(await until(() => q.s.note === "x".repeat(30))).toBe(true);
     await live(p);
-    expect(saves[0]).toBe("x");
-    expect(saves.at(-1)).toBe("x".repeat(30));
-    expect(saves.length).toBeLessThan(8);
+    expect(saves).toEqual(["x", "x".repeat(30)]);
     // the order they were made in stays, and what is written elsewhere is sent at once
     saves = [];
     for (const v of ["1", "2", "3"]) { p.s.note = v; p.drain(); }
