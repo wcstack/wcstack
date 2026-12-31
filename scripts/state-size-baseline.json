@@ -2,13 +2,13 @@
   "$comment": "gzip level 9 of packages/state/dist (4.0) at the recorded release, each file gzipped on its own. check-state-size.mjs --check allows +3 % over these plus an entry's optional \"slack\" in bytes (kept across --update). \"with its chunks\" sums the entry and every chunk it imports; \"beyond the core\" sums the files of its closure that split/core.js does not load. The absolute limits (core.min.js 20,480 B = 20 KiB, define.js 1,024 B) live in the script. Update with --update after a release build.",
   "index.esm.js": {
     "files": 1,
-    "bytes": 193235,
-    "gzip": 68437
+    "bytes": 193355,
+    "gzip": 68464
   },
   "auto.min.js": {
     "files": 1,
-    "bytes": 181775,
-    "gzip": 65107
+    "bytes": 181876,
+    "gzip": 65125
   },
   "headless.js": {
     "files": 1,
@@ -22,13 +22,13 @@
   },
   "hub.js": {
     "files": 1,
-    "bytes": 104663,
-    "gzip": 36943
+    "bytes": 104758,
+    "gzip": 36979
   },
   "split/core.js (with its chunks)": {
     "files": 13,
-    "bytes": 58807,
-    "gzip": 25525
+    "bytes": 58820,
+    "gzip": 25534
   },
   "split/features/after-render.js (beyond the core)": {
     "files": 1,
@@ -38,17 +38,17 @@
   "split/features/delegation.js (beyond the core)": {
     "files": 1,
     "bytes": 757,
-    "gzip": 488
+    "gzip": 489
   },
   "split/features/devtools.js (beyond the core)": {
     "files": 1,
-    "bytes": 5689,
-    "gzip": 2522
+    "bytes": 5690,
+    "gzip": 2519
   },
   "split/features/diagnostics.js (beyond the core)": {
     "files": 1,
-    "bytes": 47957,
-    "gzip": 18571
+    "bytes": 48063,
+    "gzip": 18592
   },
   "split/features/formats.js (beyond the core)": {
     "files": 1,
@@ -57,13 +57,13 @@
   },
   "split/features/forms.js (beyond the core)": {
     "files": 1,
-    "bytes": 3626,
-    "gzip": 1669
+    "bytes": 3630,
+    "gzip": 1667
   },
   "split/features/list-keys.js (beyond the core)": {
     "files": 1,
     "bytes": 2277,
-    "gzip": 1157
+    "gzip": 1158
   },
   "split/features/native-commands.js (beyond the core)": {
     "files": 1,
@@ -72,42 +72,42 @@
   },
   "split/features/recursion.js (beyond the core)": {
     "files": 1,
-    "bytes": 5954,
+    "bytes": 5955,
     "gzip": 2627
   },
   "split/features/release.js (beyond the core)": {
     "files": 1,
     "bytes": 1025,
-    "gzip": 538
+    "gzip": 541
   },
   "split/features/remote.js (beyond the core)": {
     "files": 1,
     "bytes": 14975,
-    "gzip": 5473
+    "gzip": 5475
   },
   "split/features/scopes.js (beyond the core)": {
     "files": 1,
-    "bytes": 25914,
-    "gzip": 9674
+    "bytes": 25907,
+    "gzip": 9683
   },
   "split/features/script-guard.js (beyond the core)": {
     "files": 1,
     "bytes": 1096,
-    "gzip": 690
+    "gzip": 691
   },
   "split/features/ssr.js (beyond the core)": {
     "files": 1,
     "bytes": 18470,
-    "gzip": 7143
+    "gzip": 7149
   },
   "split/features/temporal.js (beyond the core)": {
     "files": 1,
-    "bytes": 10010,
-    "gzip": 4061
+    "bytes": 10005,
+    "gzip": 4065
   },
   "split/auto.js (beyond the core)": {
     "files": 1,
-    "bytes": 1162,
-    "gzip": 669
+    "bytes": 1171,
+    "gzip": 678
   }
 }
