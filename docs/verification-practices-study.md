@@ -281,3 +281,14 @@ The author had an article on the verification of agents' work ([Ben Holmes, Warp
 - **Why a browser.** The happy-dom of the state tests breaks a `<template>` inside a table inside a `<template>` while parsing, so the client's page cannot be drawn there.
 - **How much:** 200 pages in the e2e suite (about 4 s), the same ones every time, so that a random find does not fail an unrelated pull request; new ones for ten minutes a week in `deep.yml`. The first 9,800 pages, prototype included, showed no defect.
 - **Not covered:** custom elements, volumes, `<wcs-router>`, and what a reader typed before the hydration.
+
+### 4.11 A look at the changed screen (on trial since 2026-12-30)
+
+From Ben Holmes, [Fix your agent verification loop](https://www.warp.dev/blog/fix-your-agent-verification-loop): an agent operates the built page and leaves screenshots. The specs hold what someone thought to assert; a reviewer of a layout change saw only the diff.
+
+- **What:** the `screen-check` skill (`.claude/skills/screen-check/`). The agent operates the page as a person does, at two widths, looks at each screenshot, and writes in the description what it did, what it saw and what it did not check.
+- **Where:** pull requests that change an example or the devtools overlay only. `scripts/diff-checklist.json` says when. Its paths match 8 of the last 60 merged pull requests.
+- **Not a gate.** CI does not wait for it, and it replaces no spec. A defect it finds gets a spec when an assertion can hold it.
+- **The images** go on the pull request's own branch in one commit and come off in the next, and the description links them by the first commit (the author, 2026-12-31). The diff never has them; main's history keeps them, about 200 KB for two, so they are few and small. From a cloud session no place outside the branch took them: the attachment upload was refused by its proxy (`415`, JSON only), and a ref outside the branches by the git data API and by `git push` (`403`). Attaching them only in the project thread was the other choice.
+- **The first look** (the devtools playground and the color palette, 1280 and 375 wide) found one defect, with every spec green: docked to the right on a 375 px screen, the overlay is 420 px wide and its left 45 px, the start of the State pane, is off the screen.
+- **To decide after about ten such pull requests:** keep it, widen it, or drop it.

@@ -79,6 +79,12 @@
       "paths": ["^packages/state/src/(features|diagnostics)/"],
       "check": "What the runtime prints is read by the example apps' specs, which hold the console quiet. For a new or changed warning, build the changed packages (verify.mjs --e2e rebuilds only what committed history made stale) and run the whole e2e — examples/homeroom, community-hall and prod-booking need npm ci, as e2e.yml does. A notice that fires on an app is the app's to fix, or the notice's: the unit tests of a notice hold what it was built to do, not that it is right about a page.",
       "source": "docs/v4-direction-2026-10.md §5.31 (the 5.0 announcements failed 113 tests of 8 specs; two notices were right, three kinds were the announcements' mistakes)"
+    },
+    {
+      "id": "screen-check",
+      "paths": ["^examples/.*\\.(html|css|m?[jt]sx?|vue)$", "^packages/[^/]+/examples/.*\\.(html|css|m?[jt]s)$", "^packages/devtools/src/"],
+      "check": "What an example app or the devtools overlay shows may have changed: operate the built page, look at it, and put the screenshots and what was done and seen in the pull request (.claude/skills/screen-check), or say in one line that nothing a person sees changed.",
+      "source": "docs/verification-practices-study.md §4.11 (the first look found the overlay cut off on a phone, with every spec green)"
     }
   ]
 }
