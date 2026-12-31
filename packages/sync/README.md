@@ -160,6 +160,8 @@ A change is saved before anyone else sees it. When `save` throws, the change is 
 
 Options besides those above: `recheck` (5,000 ms), `idle` (how many seconds a room nobody is in stays open: 30, or 1,800 with `mode: "single"`), `most` (rooms at once: no limit, or 10,000), `history` (changes kept for a page that comes back: 1,000).
 
+For what is built on this package, `open(hub, room)` is called once for each room, when its stores have been read. It may `hub.bind` more to the hub, and gives a function that is called when the room is closed. `kept` names the shared paths that what it binds keeps.
+
 ## Other servers
 
 `connect` takes Deno's standard WebSocket as it is, once it is open:

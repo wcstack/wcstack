@@ -5,7 +5,7 @@
  */
 import { consoleLogger, RemoteShellProxy, WebSocketServerTransport } from "@wc-bindable/remote";
 import { createStateHub, type StateHub, type StateSession } from "@wcstack/state/hub";
-import { gateOf, known, type SignedIn, type SyncAccess, type User } from "./access";
+import { gateOf, known, type Answer, type SignedIn, type SyncAccess, type User } from "./access";
 import { AGAIN, FAILED, fromWebSocket, REFUSED, SIGNED_OUT, Socket, type WebSocketLike } from "./socket";
 import { keeperOf, type Kept, type Store } from "./stores";
 
@@ -19,6 +19,13 @@ export interface SyncOptions {
   stores?: Record<string, Store>;
   /** The shared paths that nothing keeps: they are gone when the room is closed. */
   unsaved?: readonly string[];
+  /**
+   * For what is built on this: called once for each room (null with `room: false`) when its stores have been read, to `hub.bind` more
+   * to it. Gives what is called when the room is closed.
+   */
+  open?(hub: StateHub, room: string | null): Answer<void | (() => void)>;
+  /** The shared paths that what `open` binds keeps. */
+  kept?: readonly string[];
   /** Every how many ms each connection is looked at again: whether `authenticate` and `room` still let it in (5,000). */
   recheck?: number;
   /** How many seconds a room nobody is in stays open (30; with `mode: "single"` 1,800). */
@@ -61,6 +68,7 @@ const nap = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, ms
 interface Room {
   hub: StateHub;
   cores: Map<string, Kept>;
+  close(): void;
   /** Connections, and uses by the server's own code. */
   busy: number;
   /** Since when nobody is in it. */
@@ -83,7 +91,7 @@ const logger = {
 };
 
 export async function createSync(options: SyncOptions): Promise<Sync> {
-  const { state, access, origins, stores = {}, unsaved = [], recheck: every = 5000, history } = options;
+  const { state, access, origins, stores = {}, unsaved = [], open, kept = [], recheck: every = 5000, history } = options;
   const gate = gateOf(access, () => origins.some((o) => o.startsWith("https:"))),
     single = access.mode === "single",
     alone = gate.room === false;
@@ -106,9 +114,9 @@ export async function createSync(options: SyncOptions): Promise<Sync> {
     return k;
   });
   const given = Object.keys(stores),
-    loose = trial.loose(given);
+    loose = trial.loose([...given, ...kept]);
   for (const p of given)
-    if (trial.loose(given.filter((g) => g !== p)).length === loose.length)
+    if (trial.loose([...given.filter((g) => g !== p), ...kept]).length === loose.length)
       throw new Error(`stores: "${p}" is not a shared path, or another store keeps it`);
   for (const p of loose)
     if (!unsaved.includes(p))
@@ -129,6 +137,7 @@ export async function createSync(options: SyncOptions): Promise<Sync> {
 
   // (its stores stay where they are: what is still being saved is saved)
   function drop(name: string): void {
+    rooms.get(name)?.close();
     rooms.delete(name);
     spare.delete(name);
   }
@@ -137,7 +146,10 @@ export async function createSync(options: SyncOptions): Promise<Sync> {
       cores = new Map(keepers.map((k) => [k.path, k.make(name === ONE ? null : name)]));
     await Promise.all([...cores.values()].map((c) => c.load()));
     for (const k of keepers) k.bind(hub, cores.get(k.path)!);
-    return { hub, cores, busy: 0, left: Date.now() };
+    const close = (await open?.(hub, name === ONE ? null : name)) || ((): void => {});
+    // (what it said of itself just now, it says again to the next one)
+    hub.wrote = false;
+    return { hub, cores, close, busy: 0, left: Date.now() };
   }
   /** Makes the room; one nobody is in gives way when there are `most`. */
   function begin(name: string): Coming {
@@ -150,7 +162,10 @@ export async function createSync(options: SyncOptions): Promise<Sync> {
       waiting: 0,
       room: make(name)
         .then((r) => {
-          if (ended) throw new Full("the server stops");
+          if (ended) {
+            r.close();
+            throw new Full("the server stops");
+          }
           r.busy = c.waiting;
           rooms.set(name, r);
           return r;

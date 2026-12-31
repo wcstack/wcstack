@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { refuse, stale } from "../src/exports";
-import { endAll, fails, join, nap, quiet, serve, STATE, until } from "./support";
+import { endAll, fails, join, memory, nap, quiet, serve, STATE, until } from "./support";
 
 afterEach(async () => {
   await endAll();
@@ -239,5 +239,66 @@ describe("保存先", () => {
     await sync.changed("items", "home");
     expect(await until(() => /60/.test(JSON.stringify(p.got)))).toBe(true);
     expect([...rooms]).toEqual(["home"]);
+  });
+});
+
+describe("この上に作るもの（open）", () => {
+  /** 5 と言うだけの Core。 */
+  class Five extends EventTarget {
+    static wcBindable = { protocol: "wc-bindable", version: 1, properties: [{ name: "value", event: "five" }] };
+    value = "five";
+  }
+  const stores = (kept: any): any => ({ items: kept.stores.items });
+  it("部屋ごとに一度、保存先を読んだ後に呼ばれ、部屋が閉じるときに片づける", async () => {
+    const said: string[] = [];
+    const open = async (hub: any, room: string | null) => {
+      said.push(`${room} ${hub.read((s: any) => s.items.length)}`);
+      const off = hub.bind(new Five(), { value: "title" });
+      return () => (off(), void said.push(`closed ${room}`));
+    };
+    const kept = memory();
+    kept.lists.set("home", [row(1, "a")]);
+    const { sync } = await serve({ stores: stores(kept), open, kept: ["title"], recheck: 10, idle: 0.05 });
+    expect(said).toEqual([]);
+    const p = await join(sync, "ann"),
+      q = await join(sync, "bob");
+    expect((await p.open()).state.title).toBe("five");
+    await q.open();
+    expect(said).toEqual(["home 1"]);
+    p.end.close();
+    q.end.close();
+    expect(await until(() => said.length === 2)).toBe(true);
+    expect(said[1]).toBe("closed home");
+    await sync.use("work", () => 1);
+    await sync.end();
+    expect(said.slice(2)).toEqual(["work 0", "closed work"]);
+  });
+  it("部屋の無いアプリでは null。片づけるものが無くてもよい", async () => {
+    const open = vi.fn(() => {});
+    const { sync } = await serve({ open }, { room: false });
+    expect(open.mock.calls.map((c: any[]) => c[1])).toEqual([null]);
+    await sync.end();
+  });
+  it("open が失敗した部屋には入れない。作っている間に止まった部屋は片づける", async () => {
+    const said = quiet();
+    let how: () => any = () => Promise.reject(new Error("no disk"));
+    const closed = vi.fn();
+    const { sync } = await serve({ open: () => how() });
+    expect((await join(sync, "ann")).code).toBe(4500);
+    expect(said.join()).toMatch(/no disk/);
+    let go!: () => void;
+    how = () => new Promise((ok) => (go = () => ok(closed)));
+    const late = join(sync, "ann");
+    expect(await until(() => go)).toBe(true);
+    const over = sync.end(0);
+    go();
+    await over;
+    expect((await late).code).toBe(4503);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+  it("だれも持たないと言う前に、kept を数える", async () => {
+    const kept = memory();
+    expect(await fails(() => serve({ stores: stores(kept), open: () => {} }))).toMatch(/"title" is shared and nothing keeps it/);
+    expect(await fails(() => serve({ stores: kept.stores, open: () => {}, kept: ["title"] }))).toMatch(/another store keeps it/);
   });
 });
