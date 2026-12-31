@@ -122,7 +122,7 @@ export function getWcsManifest(): IWcsManifest {
     reservedLifecycle: ["$connectedCallback", "$disconnectedCallback", "$renderedCallback", "$errorCallback", "$stateReadyCallback"],
     reservedStateApi: [
       "$bindables", "$commands", "$commandTokens", "$command", "$eventTokens", "$on",
-      "$stream", "$watch", "$listKeys", "$recursion", "$streamStatus", "$streamError", "$behavior", "$features",
+      "$stream", "$watch", "$listKeys", "$recursion", "$streamStatus", "$streamError", "$behavior", "$features", "$remote",
     ],
     // every option is a boolean, true when left out (engine.ts `loadTarget`: `typeof … === "boolean"`, `?? true`)
     behaviorOptions: Object.fromEntries(BEHAVIOR_OPTION_KEYS.map((key) => [key, { type: "boolean" as const, default: true }])),

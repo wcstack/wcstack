@@ -89,6 +89,12 @@ describe("入口ごとの export が 3.3 と同じ", () => {
     ]);
   }, TS_TIMEOUT);
 
+  it("5.5 は入口 hub と、後付け features/remote を足す（ページの state の一部をサーバーと共有する）", () => {
+    const hub = exportsOf(join(ROOT, "src/hub.ts")), remote = exportsOf(join(ROOT, "src/features/remote.ts"));
+    expect([...hub.keys()].sort()).toEqual(["Access", "Asked", "Command", "How", "HubOptions", "NotSaved", "Query", "Refusal", "RowChanges", "Rule", "Shape", "StateHub", "StateSession", "createStateHub"]);
+    expect([...remote].filter(([, kind]) => kind === "value").map(([n]) => n).sort()).toEqual(["DECLARATION", "default", "installRemote", "remote"]);
+  }, TS_TIMEOUT);
+
   it("package.json の exports の入口と、指す先のファイルの配置が 3.3 と同じ", () => {
     const v3 = JSON.parse(readFileSync(join(V3, "package.exports.json"), "utf8"));
     const v4 = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
@@ -96,10 +102,12 @@ describe("入口ごとの export が 3.3 と同じ", () => {
     // (docs/seam-apps.md, fw-inventory); the file it points to is the same
     // 5.1: `./headless` is added (docs/headless-state-design.md)
     // 5.2: `./string` is added (docs/server-lite-design.md)
+    // 5.5: `./hub` is added (docs/remote-state-design.md)
     expect(v4.exports).toEqual({
       ...v3.exports, "./auto": { types: "./dist/auto.d.ts", import: v3.exports["./auto"] },
       "./headless": { types: "./dist/headless.d.ts", import: "./dist/headless.js" },
       "./string": { types: "./dist/string.d.ts", import: "./dist/string.js" },
+      "./hub": { types: "./dist/hub.d.ts", import: "./dist/hub.js" },
     });
     expect({ main: v4.main, module: v4.module, types: v4.types }).toEqual({ main: v3.main, module: v3.module, types: v3.types });
   });
@@ -138,7 +146,8 @@ describe("manifest が 3.3 と同じ（4.0 の意図した差を除く）", () =
     expect(currency).toMatchObject({ minArgs: 1, maxArgs: 2, acceptTypes: ["number"], resultType: "string" });
     expect(v4.reservedLifecycle).toEqual(v3.reservedLifecycle);
     // 4.0: $scan is removed, $behavior / $features are added; the old filter / declaration names are gone from the runtime
-    expect(v4.reservedStateApi).toEqual([...v3.reservedStateApi.filter((n: string) => n !== "$scan"), "$behavior", "$features"]);
+    // 5.5: $remote (the remote add-on)
+    expect(v4.reservedStateApi).toEqual([...v3.reservedStateApi.filter((n: string) => n !== "$scan"), "$behavior", "$features", "$remote"]);
     expect(v4.filterAliases).toEqual({});
     expect(v4.declarationAliases).toEqual({});
     expect(v4.apiAliases).toEqual({});
@@ -169,7 +178,8 @@ describe("manifest が 3.3 と同じ（4.0 の意図した差を除く）", () =
     expect(Object.keys(m.behaviorOptions)).toEqual(["enableMustache"]);
     // the split loader's allow-list, the add-ons the full build installs, and the split build's entries agree
     expect(m.features).toEqual([...FEATURE_NAMES]);
-    expect(m.features).toEqual(ALL_FEATURES.map((f) => f.name));
+    // (5.5: `remote` is experimental, and most pages have no server to share with: only a page that names it loads it)
+    expect(m.features).toEqual([...ALL_FEATURES.map((f) => f.name), "remote"]);
     const build = readFileSync(join(ROOT, "build.mjs"), "utf8");
     const listed = /export const FEATURES = \[([^\]]*)\]/.exec(build)!;
     expect([...listed[1].matchAll(/'([^']+)'/g)].map((x) => x[1])).toEqual(m.features);

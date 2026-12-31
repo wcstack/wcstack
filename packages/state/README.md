@@ -259,9 +259,11 @@ check (the core's size budget). Every package follows the same rule:
 | `@wcstack/state/features/delegation` | `on*#delegate:` — one listener per event type on the root, for a long list with a handler in every row — [Event Handling](#event-handling). Since 5.0 |
 | `@wcstack/state/features/script-guard` | Refuses what a binding would have the browser run as script: `attr.on*:`, and a `javascript:` URL in `href` / `src` — [Security](#security). Since 5.0 |
 | `@wcstack/state/features/after-render` | `this.$afterRender(fn)`: once, when what this update wrote is on the page — [`$afterRender`](#afterrender--once-when-this-update-is-on-the-page). Since 5.1 |
+| `@wcstack/state/features/remote` | `$remote`: keeps the paths you name equal to a state on a server — [Sharing state with a server](#sharing-state-with-a-server-remote-wcstackstatehub). Experimental, and not in the full entries. Since 5.5 (not released yet) |
 | `@wcstack/state/features/diagnostics` | The sentences of error messages, with the did-you-mean and the pointer to lint, and the development-time warnings (a bound or `$watch` path that does not resolve, `wcs/default-getter-mismatch`). Without it a message is its number and its values ([Error messages](#error-messages-and-numbers)), those warnings are not printed, and the 3.x names 4.0 removed (`$scan`, `$streams`, `$updatedCallback`, `$trackDependency`, `$untrackDependency`) are not detected |
 | `@wcstack/state/define` | `defineState` and the types only — no runtime at all |
 | `@wcstack/state/headless` | Not a part of the split build: a file of its own that runs a page's state where there is no DOM — [Computing without a page](#computing-without-a-page-wcstackstateheadless). Since 5.1 |
+| `@wcstack/state/hub` | For a server: the other side of `$remote`, a file of its own like `/headless`. Experimental. Since 5.5 (not released yet) |
 | `@wcstack/state/string` | Not for pages: the renderer of [`@wcstack/server-lite`](../server-lite/README.md), which draws a page as text. Not a public API. Since 5.2 |
 
 A declaration whose add-on is missing does not fail quietly: it throws
@@ -3972,6 +3974,139 @@ object, after every change. Pass a memoized row its index, not the row's object,
 `` s[`items.${i}.qty`] `` in it: the object is the same one after a change. A write that goes past the paths
 (`s.user.name = 'B'`) tells no one, as in a page. `$watch` and `$stream` do not run here either: fetch in the
 component library.
+
+## Sharing state with a server (`$remote`, `@wcstack/state/hub`)
+
+Since 5.5 (not released yet). **Experimental**: the names, and what the two sides send each other, may change in a minor. Load the page
+and the server from one version.
+
+`$remote` keeps the paths you name equal to the same state on a server, which every page connected to it
+shares. The rest of the state stays the page's own. Both sides run the same `state.js`:
+
+```js
+// state.js
+export default {
+  $remote: { url: "/sync", paths: ["title", "items", "!items.*.editing"], commands: ["clear"], status: "sync" },
+  $listKeys: { items: "id" },
+  title: "", items: [], sync: null,
+  rename() { this.title = "Groceries"; },
+  clear() { this.items = this.items.filter((i) => !i.done); },
+};
+```
+
+The page writes and reads as before. What it wrote is shown at once and sent; what the server refuses is put
+back, with the reason in `sync.error`; what others wrote arrives as if the page had written it.
+
+| `$remote` | |
+|---|---|
+| `paths` | What is shared. `"items"`: the value and everything under it. `"!items.*.editing"`: left out, each side has its own. `"rows.*.done"`: only that field of the rows both sides have; the list is loaded by the page. A path with `*` needs `$listKeys`. A getter cannot be shared: share what it computes from |
+| `windows` | Large lists: `{ rows: { query: "ask", total: "count" } }`. The page has only the rows that the value at `ask` names, `{ where, order, offset, limit }`, and `count` is how many there are |
+| `commands` | The methods pages may ask the server to run: `await this.$remoteCall("clear", …)` |
+| `status` | Where `{ state, pending, error, user, loading }` is written. `state` is `connecting`, `live`, `offline`, `signed-out` or `refused` |
+| `url` | Passed to your connection |
+
+**The server** holds the state in a hub. `access` is required, and nothing comes in without it:
+
+```js
+import http from "node:http";
+import { WebSocketServer } from "ws";
+import { createStateHub } from "@wcstack/state/hub";
+import definition from "./state.js";
+import { load, save } from "./db.js";                     // yours
+
+const hub = createStateHub(definition, { access: {
+  shape: (t) => ({ title: t.text(50), items: t.list({ id: t.id(), text: t.text(200), done: t.flag() }, 500) }),
+  write: { title: ({ user }) => user.role === "owner" || "Only the owner renames the list", "items.*": true },
+  commands: { clear: ({ user }) => user.role === "owner" },
+} });
+
+// where the shared values are kept
+class Kept extends EventTarget {
+  static wcBindable = { protocol: "wc-bindable", version: 1, properties: [{ name: "value", event: "kept" }] };
+  static stores = { value: "save" };                       // `save` gets the new value before any page sees it
+  constructor(name, value) { super(); this.name = name; this.value = value; }
+  async save(value) { await save(this.name, value); this.value = value; }
+}
+for (const path of ["title", "items"]) hub.bind(new Kept(path, await load(path)), { value: path });
+
+const server = http.createServer(/* … */);
+const sockets = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
+server.on("upgrade", async (req, socket, head) => {
+  const user = await userOf(req);                          // yours: the session's user, and the Origin checked
+  if (!user) return socket.end("HTTP/1.1 401 Unauthorized\r\n\r\n");
+  sockets.handleUpgrade(req, socket, head, (ws) => {
+    const session = hub.session(user);
+    session.addEventListener("wcs-state:patch", (e) => ws.send(JSON.stringify({ patch: e.detail })));
+    session.addEventListener("wcs-state:closed", () => ws.close(4401));
+    ws.on("close", () => session.close());
+    ws.on("message", async (data) => {
+      const { id, name, args } = JSON.parse(data);
+      if (!["open", "push", "call", "window"].includes(name)) return ws.close(1008);
+      try {
+        ws.send(JSON.stringify({ id, value: await session[name](...args) }));
+      } catch (e) {
+        ws.send(JSON.stringify({ id, error: e.message }));   // a Refusal: its message is for the user
+      }
+    });
+  });
+});
+```
+
+- **`shape` says what each shared path can hold.** Every value from a page is built again from it, field by
+  field. A name, a field or a size that is not in it is refused, and it cannot express a function or a
+  reference. A field the shape does not have never leaves the server.
+- **`write` says who may change what**, by path; the longest rule decides, and without a rule a path is
+  read-only. Only `true` allows, and a string is the reason the user sees. For the rows of a list a rule may be
+  `{ add, change, remove, move }`. A rule is asked about what a change does, not about what the page calls it.
+- **A change is saved first and sent after.** `static stores` names the method that keeps a value. When it
+  throws, the change is undone and only the page that asked is told; the `reason` of what it throws is shown to
+  that user. A path with no store lives in this process only: `hub.loose(boundPaths)` lists them.
+- **Rows can be saved one by one**: `static tables = { rows: { find, get, save } }`, and a list of `windows`
+  needs it — see the [design document](../../docs/remote-state-design.md#5-stores).
+- The server's own code writes with `hub.write((s) => …)`, all of it or none, and reads with `hub.read((s) => …)`.
+  In a method the hub runs, `this.$remoteRows("rows")` reads and writes the rows of a `windows` list.
+
+**The page** installs the add-on and says how to connect. No transport is included, so this one is yours to
+keep; any that carries a call with its answer and an event will do:
+
+```js
+import { bootstrapState, installFeatures } from "@wcstack/state/core";
+import listKeys from "@wcstack/state/features/list-keys";
+import remote, { installRemote } from "@wcstack/state/features/remote";
+
+installRemote((url, _declaration, onPatch, onClose) => {
+  const ws = new WebSocket(new URL(url, location.href)), waiting = new Map(), early = [];
+  let last = 0;
+  ws.onopen = () => early.forEach((m) => ws.send(m));
+  ws.onmessage = ({ data }) => {
+    const m = JSON.parse(data);
+    if ("patch" in m) return onPatch(m.patch);
+    const { ok, no } = waiting.get(m.id);
+    waiting.delete(m.id);
+    "error" in m ? no(new Error(m.error)) : ok(m.value);
+  };
+  ws.onclose = ({ code }) => { for (const { no } of waiting.values()) no(new Error("offline")); onClose(code); };
+  return {
+    invoke: (name, ...args) => new Promise((ok, no) => {
+      const m = JSON.stringify({ id: ++last, name, args });
+      waiting.set(last, { ok, no });
+      ws.readyState === 1 ? ws.send(m) : early.push(m);
+    }),
+    close: () => ws.close(),
+  };
+});
+installFeatures([listKeys, remote]);
+bootstrapState();
+```
+
+- `remote` is not in the full entries: a page with `$remote` uses [`/core` and the add-ons](#split-entries-only-the-features-you-use).
+  With the `diagnostics` add-on, a `$remote` without `remote` stops the page and names it.
+- After a cut the page connects again by itself, sends what was not answered and receives what it missed. A
+  change is applied once. `4401` and `4403` as the close code mean "signed out" and "refused": it does not try again.
+- **Who the user is, and the `Origin` of the connection, are checked by your server** before `hub.session(user)`.
+  `session.renew(user)` gives a session new claims, and `hub.disconnect((user) => …)` ends sessions.
+- One hub is one shared state: make one per room, document or person. It runs in one process.
+- A server's `$watch`, `$stream` and lifecycle callbacks do not run, as in [`/headless`](#computing-without-a-page-wcstackstateheadless).
 
 ## TypeScript Support
 

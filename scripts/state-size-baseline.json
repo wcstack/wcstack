@@ -20,6 +20,11 @@
     "bytes": 108725,
     "gzip": 40524
   },
+  "hub.js": {
+    "files": 1,
+    "bytes": 104663,
+    "gzip": 36943
+  },
   "split/core.js (with its chunks)": {
     "files": 13,
     "bytes": 58807,
@@ -74,6 +79,11 @@
     "files": 1,
     "bytes": 1025,
     "gzip": 538
+  },
+  "split/features/remote.js (beyond the core)": {
+    "files": 1,
+    "bytes": 14975,
+    "gzip": 5473
   },
   "split/features/scopes.js (beyond the core)": {
     "files": 1,

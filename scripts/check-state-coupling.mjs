@@ -15,12 +15,12 @@
 //   S2 dist/split/auto.js's own outputs carry no add-on code: it loads add-ons by URL.
 //   S3 When dist/split exists, it has the same entries as this build (a stale dist, or the gate's
 //      entry list drifted from build.mjs).
-// Module graph (every shipped entry: exports, auto, headless, string, core-entry, core, split-auto, features/*,
+// Module graph (every shipped entry: exports, auto, headless, string, hub, core-entry, core, split-auto, features/*,
 // public/defineState, public/manifest, public/parser):
 //   G1 No feature module imports another feature's module (features/all.ts, the add-on set that
 //      `.` and `/auto` install, may import them all).
 //   G2 A module outside the add-ons imports an add-on module only through an edge listed in
-//      the baseline's `coreToFeature` (today the full entries, `/headless`, `/string` and the tooling entries).
+//      the baseline's `coreToFeature` (today the full entries, `/headless`, `/string`, `/hub` and the tooling entries).
 //   G3 src/core.ts (`/core`), src/core-entry.ts (dist/core.min.js, the 20 KB target) and
 //      src/split-auto.ts reach no add-on module.
 //   G4 src/public/defineState.ts (`/define`) reaches no other module (requirement N2).
@@ -63,7 +63,7 @@ if (!featuresMatch) {
 const FEATURES = JSON.parse(featuresMatch[1].replaceAll("'", '"'));
 
 // Source module -> the add-on it belongs to. Everything else under src/ is the core (or an entry).
-const FEATURE_DIRS = { temporal: 'temporal', scopes: 'scopes', recursion: 'recursion', ssr: 'ssr', devtools: 'devtools', diagnostics: 'diagnostics', native: 'native-commands' };
+const FEATURE_DIRS = { temporal: 'temporal', scopes: 'scopes', recursion: 'recursion', ssr: 'ssr', devtools: 'devtools', diagnostics: 'diagnostics', native: 'native-commands', remote: 'remote' };
 const FEATURE_FILES = { 'filters/formats.ts': 'formats' };
 const ADDON_SET = 'features/all.ts';
 const idOf = (path) => path.replace(/^src\//, '');
@@ -125,7 +125,7 @@ if (existsSync(distSplit)) {
 }
 
 // --- the module graph --------------------------------------------------------------------------
-const graphEntries = ['src/exports.ts', 'src/auto.ts', 'src/headless.ts', 'src/string.ts', 'src/core-entry.ts', 'src/core.ts', 'src/split-auto.ts', ...FEATURES.map((f) => `src/features/${f}.ts`),
+const graphEntries = ['src/exports.ts', 'src/auto.ts', 'src/headless.ts', 'src/string.ts', 'src/hub.ts', 'src/core-entry.ts', 'src/core.ts', 'src/split-auto.ts', ...FEATURES.map((f) => `src/features/${f}.ts`),
   'src/public/defineState.ts', 'src/public/manifest.ts', 'src/public/parser.ts'];
 const graph = (await build({ ...options, entryPoints: graphEntries, outdir: 'graph' })).metafile.inputs;
 const importsOf = (path) => graph[path].imports.filter((i) => i.kind === 'import-statement' && graph[i.path]).map((i) => i.path);
