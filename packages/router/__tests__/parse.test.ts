@@ -1,44 +1,92 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { parse } from '../src/parse';
-import { Router } from '../src/components/Router';
-import { Route } from '../src/components/Route';
-import { Layout } from '../src/components/Layout';
-import * as parseModule from '../src/parse';
-import './setup';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+import type { Router } from '../src/components/Router';
+import { addRouter, closePage, shown } from './navigationPage';
 
-describe('parse', () => {
-  beforeEach(() => {
-    document.body.innerHTML = '';
-    vi.clearAllMocks();
+/**
+ * <wcs-router> の <template> に書いたものが、ページでどうなるか（parse.ts）。本物の router で立ち上げ、
+ * outlet に出たものと、router の公開の `routeChildNodes` を見る。
+ */
+
+/** レイアウトの見本 */
+beforeEach(() => {
+  document.body.innerHTML = '<template id="frame"><section class="frame"><slot></slot></section></template>';
+});
+
+afterEach(() => {
+  closePage();
+  vi.restoreAllMocks();
+});
+
+/** どの URL でも立ち上がるように、最後に fallback のルートを足す */
+async function open(markup: string, url = '/'): Promise<{ router: Router; outlet: Element }> {
+  history.replaceState(null, '', url);
+  const router = await addRouter({ routes: `${markup}<wcs-route fallback></wcs-route>` });
+  return { router, outlet: router.nextElementSibling! };
+}
+
+const texts = (nodes: Iterable<Node>): string[] =>
+  [...nodes].filter((node) => node.nodeType !== Node.COMMENT_NODE).map((node) => node.textContent!.trim()).filter(Boolean);
+const placeholders = (parent: Element): Comment[] =>
+  [...parent.childNodes].filter((node): node is Comment => node.nodeType === Node.COMMENT_NODE && (node as Comment).data.startsWith('@@route:'));
+
+describe('ルートの外に書いたもの', () => {
+  it('要素もテキストも、書いた順のまま outlet に出ること', async () => {
+    const { outlet } = await open('Text before<div class="box">Element</div>Text after');
+    expect(texts(outlet.childNodes)).toEqual(['Text before', 'Element', 'Text after']);
+    expect(outlet.querySelector('div.box')).not.toBeNull();
   });
 
-  it('parse関数が存在すること', () => {
-    expect(parse).toBeDefined();
-    expect(typeof parse).toBe('function');
+  it('<wcs-layout> は <wcs-layout-outlet> に置き換わること（並んでいても、要素の中でも）', async () => {
+    const { outlet } = await open(`
+      <wcs-layout layout="frame">one</wcs-layout>
+      <wcs-layout layout="frame">two</wcs-layout>
+      <div class="container">
+        <wcs-layout layout="frame">three</wcs-layout>
+        <footer>Footer</footer>
+      </div>
+    `);
+    expect(outlet.querySelectorAll(':scope > wcs-layout-outlet')).toHaveLength(2);
+    expect(outlet.querySelectorAll('.container > wcs-layout-outlet')).toHaveLength(1);
+    expect(outlet.querySelector('.container > footer')?.textContent).toBe('Footer');
+    expect(outlet.querySelector('wcs-layout')).toBeNull();
   });
 
-  it('空のテンプレートをパースできること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-    
-    const template = document.createElement('template');
-    (router as any)._template = template;
-    
-    const result = await parse(router);
-    expect(result).toBeInstanceOf(DocumentFragment);
+  it('<wcs-layout> の中身は、レイアウトのスロットに入ること（中のレイアウトも）', async () => {
+    const { outlet } = await open(
+      '<wcs-layout layout="frame"><p>outer</p><wcs-layout layout="frame"><span>Deep content</span></wcs-layout></wcs-layout>',
+    );
+    await vi.waitFor(() => expect(outlet.querySelector('.frame .frame span')?.textContent).toBe('Deep content'));
+    expect(outlet.querySelector('.frame > p')?.textContent).toBe('outer');
+  });
+});
+
+describe('ルート', () => {
+  it('<wcs-route> は目印のコメントに置き換わり、当たったルートの中身だけがその場所に出ること', async () => {
+    const { router, outlet } = await open(
+      '<wcs-route path="/"><h1>home</h1></wcs-route><wcs-route path="/test"><h1>test</h1></wcs-route>',
+      '/test',
+    );
+    expect(outlet.querySelector('wcs-route')).toBeNull();
+    const [home, test] = placeholders(outlet);
+    expect(home.nextSibling).toBe(test);
+    expect(test.nextSibling).toBe(outlet.querySelector('h1'));
+    expect(shown(router)).toBe('test');
+    expect(outlet.querySelectorAll('h1')).toHaveLength(1);
   });
 
-  it('通常のHTMLノードをパースできること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-    
-    const template = document.createElement('template');
-    template.innerHTML = '<div>Hello World</div>';
-    (router as any)._template = template;
-    
-    const result = await parse(router);
-    expect(result).toBeInstanceOf(DocumentFragment);
-    expect(result.querySelector('div')?.textContent).toBe('Hello World');
+  it('入れ子の <wcs-route> の目印は、親のルートの中身にあること', async () => {
+    const markup = `
+      <wcs-route path="/parent">
+        <section></section>
+        <wcs-route path="child"><h1>Child</h1></wcs-route>
+      </wcs-route>
+    `;
+    const { router, outlet } = await open(markup, '/elsewhere');
+    expect(placeholders(outlet)).toHaveLength(2); // 親と fallback
+    expect(router.routeChildNodes[0].routeChildNodes.map((route) => route.absolutePath)).toEqual(['/parent/child']);
+    await router.navigate('/parent/child');
+    expect(shown(router)).toBe('Child');
+    expect(outlet.querySelector('section')).not.toBeNull();
   });
 
   it('ルート内の <template>（state の for/if）の content を破壊しないこと', async () => {
@@ -46,11 +94,7 @@ describe('parse', () => {
     // （innerHTML = "" → appendChild）に通すと content が空になり、state の
     // 構造テンプレートを黙って破壊していた（SSR の orchestrated e2e が露出させた
     // 既存バグ — docs/ssr-router-design.md §5）
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-
-    const template = document.createElement('template');
-    template.innerHTML = `
+    const { outlet } = await open(`
       <wcs-route path="/">
         <ul>
           <template data-wcs="for: items">
@@ -58,308 +102,33 @@ describe('parse', () => {
           </template>
         </ul>
       </wcs-route>
-    `;
-    (router as any)._template = template;
-
-    await parse(router);
-    const route = router.routeChildNodes[0];
-    const ul = route.childNodeArray.find(
-      (node) => node.nodeType === 1 && (node as Element).tagName === 'UL'
-    ) as Element;
-    const inner = ul.querySelector('template') as HTMLTemplateElement;
-    expect(inner).not.toBeNull();
+    `);
+    const inner = outlet.querySelector<HTMLTemplateElement>('ul > template')!;
     expect(inner.getAttribute('data-wcs')).toBe('for: items');
     expect(inner.content.querySelector('li')?.getAttribute('data-wcs')).toBe('textContent: .name');
   });
+});
 
-  it('テキストノードをパースできること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-    
-    const template = document.createElement('template');
-    template.innerHTML = 'Plain text content';
-    (router as any)._template = template;
-    
-    const result = await parse(router);
-    expect(result).toBeInstanceOf(DocumentFragment);
-    expect(result.textContent).toBe('Plain text content');
+describe('同じパスのルートの警告', () => {
+  const warnings = async (markup: string): Promise<string[]> => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await open(markup);
+    return warn.mock.calls.map((call) => String(call[0]));
+  };
+
+  it('重複するルートごとに、2 つめから 1 回ずつ警告すること', async () => {
+    const duplicate = "Duplicate route path detected: '/items' (defined as '/items')";
+    const route = '<wcs-route path="/items"></wcs-route>';
+    expect(await warnings(route + route + route)).toEqual([duplicate, duplicate]);
   });
 
-  it('wcs-layoutをパースしてlayout-outletに置き換えること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-    
-    const template = document.createElement('template');
-    template.innerHTML = '<wcs-layout>Layout content</wcs-layout>';
-    (router as any)._template = template;
-    
-    const result = await parse(router);
-    expect(result).toBeInstanceOf(DocumentFragment);
-    
-    // wcs-layout-outletが作成されていることを確認
-    const layoutOutlet = result.querySelector('wcs-layout-outlet');
-    expect(layoutOutlet).not.toBeNull();
-  });
-
-  it('wcs-layoutの子要素を正しく処理すること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-    
-    const template = document.createElement('template');
-    template.innerHTML = `
-      <wcs-layout>
-        <header>Header</header>
-        <main>Main</main>
-      </wcs-layout>
-    `;
-    (router as any)._template = template;
-    
-    const result = await parse(router);
-    expect(result).toBeInstanceOf(DocumentFragment);
-    
-    const layoutOutlet = result.querySelector('wcs-layout-outlet');
-    expect(layoutOutlet).not.toBeNull();
-  });
-
-  it('複数のwcs-layoutを同時にパースできること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-    
-    const template = document.createElement('template');
-    template.innerHTML = `
-      <wcs-layout>
-        <header>Header 1</header>
-      </wcs-layout>
-      <wcs-layout>
-        <header>Header 2</header>
-      </wcs-layout>
-    `;
-    
-    (router as any)._template = template;
-    
-    const result = await parse(router);
-    expect(result).toBeInstanceOf(DocumentFragment);
-    
-    const layoutOutlets = result.querySelectorAll('wcs-layout-outlet');
-    expect(layoutOutlets.length).toBe(2);
-  });
-
-  it('通常の要素とwcs-layoutが混在する場合に正しくパースすること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-    
-    const template = document.createElement('template');
-    template.innerHTML = `
-      <div class="container">
-        <wcs-layout>Layout content</wcs-layout>
-        <footer>Footer</footer>
-      </div>
-    `;
-    (router as any)._template = template;
-    
-    const result = await parse(router);
-    expect(result).toBeInstanceOf(DocumentFragment);
-    
-    const resultContainer = result.querySelector('.container');
-    expect(resultContainer).not.toBeNull();
-    expect(resultContainer?.querySelector('footer')?.textContent).toBe('Footer');
-    expect(resultContainer?.querySelector('wcs-layout-outlet')).not.toBeNull();
-  });
-
-  it('深くネストされた構造をパースできること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-    
-    const template = document.createElement('template');
-    template.innerHTML = `
-      <div>
-        <section>
-          <wcs-layout>
-            <div>
-              <wcs-layout>
-                <span>Deep content</span>
-              </wcs-layout>
-            </div>
-          </wcs-layout>
-        </section>
-      </div>
-    `;
-    
-    (router as any)._template = template;
-    
-    const result = await parse(router);
-    expect(result).toBeInstanceOf(DocumentFragment);
-    
-    // Nested layout-outlets should exist
-    const layoutOutlets = result.querySelectorAll('wcs-layout-outlet');
-    expect(layoutOutlets.length).toBeGreaterThan(0);
-  });
-
-  it('コメントノード以外の非要素ノードを保持すること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-    
-    const template = document.createElement('template');
-    template.innerHTML = 'Text before<div>Element</div>Text after';
-    (router as any)._template = template;
-    
-    const result = await parse(router);
-    expect(result).toBeInstanceOf(DocumentFragment);
-    expect(result.textContent).toContain('Text before');
-    expect(result.textContent).toContain('Text after');
-  });
-
-  it('複数の異なるノードタイプを含むテンプレートをパースできること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-    
-    const template = document.createElement('template');
-    template.innerHTML = `
-      Text node
-      <div>HTML Element</div>
-      <wcs-layout><header>Layout Header</header></wcs-layout>
-      More text
-    `;
-    (router as any)._template = template;
-    
-    const result = await parse(router);
-    expect(result).toBeInstanceOf(DocumentFragment);
-    expect(result.querySelector('div')).not.toBeNull();
-    expect(result.querySelector('wcs-layout-outlet')).not.toBeNull();
-    expect(result.textContent).toContain('Text node');
-    expect(result.textContent).toContain('More text');
-  });
-
-  it('wcs-routeをパースしてプレースホルダーに置き換えること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-
-    const template = document.createElement('template');
-    template.innerHTML = '<wcs-route path="/test"><span>Child</span></wcs-route>';
-    (router as any)._template = template;
-
-    const result = await parse(router);
-    expect(result).toBeInstanceOf(DocumentFragment);
-
-    const commentNodes = Array.from(result.childNodes).filter(
-      (node) => node.nodeType === Node.COMMENT_NODE
-    ) as Comment[];
-
-    expect(commentNodes.length).toBeGreaterThan(0);
-    expect(commentNodes[0].data).toContain('@@route:');
-  });
-
-  it('ネストされたwcs-routeをパースできること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-
-    const template = document.createElement('template');
-    template.innerHTML = `
-      <wcs-route path="/parent">
-        <wcs-route path="child"><span>Child</span></wcs-route>
-      </wcs-route>
-    `;
-    (router as any)._template = template;
-
-    const result = await parse(router);
-    expect(result).toBeInstanceOf(DocumentFragment);
-
-    const commentNodes = Array.from(result.childNodes).filter(
-      (node) => node.nodeType === Node.COMMENT_NODE
-    ) as Comment[];
-
-    expect(commentNodes.length).toBe(1);
-    expect(commentNodes[0].data).toContain('@@route:');
-  });
-
-  it('重複するルートパスが定義された場合に警告が出力されること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-    
-    const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    
-    // 兄弟要素で同じパスを持つルートを定義（/users が重複）
-    const template = document.createElement('template');
-    template.innerHTML = `
-      <wcs-route path="/users"></wcs-route>
-      <wcs-route path="/users"></wcs-route>
-    `;
-    (router as any)._template = template;
-    
-    await parse(router);
-    
-    expect(consoleSpy).toHaveBeenCalledWith(
-      expect.stringMatching(/Duplicate route path detected.*\/users/)
-    );
-    
-    consoleSpy.mockRestore();
-  });
-
-  it('親子関係で同じパスになる場合（indexなど）は警告が出力されないこと', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-    
-    const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    
-    // 親子のルート関係で、子がindex属性を持つ場合などは絶対パスが同じになるが
-    // これは正当な構成なので警告を出さない
-    const template = document.createElement('template');
-    template.innerHTML = `
-      <wcs-route path="/users">
-        <wcs-route index></wcs-route>
-      </wcs-route>
-    `;
-    (router as any)._template = template;
-    
-    await parse(router);
-    
-    expect(consoleSpy).not.toHaveBeenCalled();
-    
-    consoleSpy.mockRestore();
-  });
-
-  it('3階層のネストで全て同じパス（index等）の場合、正しく処理され警告が出ないこと', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-    const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-    // A -> B -> C. All path="/users" (conceptually)
-    const template = document.createElement('template');
-    template.innerHTML = `
+  it('親子で同じパスになるもの（index。何階層でも）には警告しないこと', async () => {
+    expect(await warnings(`
       <wcs-route path="/users">
         <wcs-route index>
           <wcs-route index></wcs-route>
         </wcs-route>
       </wcs-route>
-    `;
-    (router as any)._template = template;
-    
-    await parse(router);
-    
-    expect(consoleSpy).not.toHaveBeenCalled();
-    consoleSpy.mockRestore();
-  });
-
-  it('3つの重複ルートがある場合、それぞれに対して警告が出ること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-    const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-    // A, B, C same level same path
-    const template = document.createElement('template');
-    template.innerHTML = `
-      <wcs-route path="/items"></wcs-route>
-      <wcs-route path="/items"></wcs-route>
-      <wcs-route path="/items"></wcs-route>
-    `;
-    (router as any)._template = template;
-    
-    await parse(router);
-    
-    // Should warn for the 2nd and 3rd route
-    expect(consoleSpy).toHaveBeenCalledTimes(2);
-    expect(consoleSpy).toHaveBeenCalledWith(expect.stringMatching(/Duplicate route path detected/));
-    
-    consoleSpy.mockRestore();
+    `)).toEqual([]);
   });
 });

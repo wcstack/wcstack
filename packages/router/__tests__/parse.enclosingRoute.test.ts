@@ -4,38 +4,36 @@
  * 要素や `<wcs-layout>` の中のルートが前のルートの下のパスになるか、絶対パスなら throw し、入れ子の
  * ルートの後に置いたガードは外側でなく子のルートを守った。
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { parse } from '../src/parse';
-import { Router } from '../src/components/Router';
-import { Route } from '../src/components/Route';
-import './setup';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+import type { IRoute } from '../src/components/types';
+import type { Router } from '../src/components/Router';
+import { addRouter, closePage, shown } from './navigationPage';
 
 const GUARD = '<wcs-guard-handler><script type="module">export default () => true;</script></wcs-guard-handler>';
 
-async function parseMarkup(markup: string): Promise<{ paths: string[]; guarded: string[]; errors: string[] }> {
-  const router = document.createElement('wcs-router') as Router;
-  document.body.appendChild(router);
-  const template = document.createElement('template');
-  template.innerHTML = markup;
-  (router as any)._template = template;
-  const paths: string[] = [];
-  const guarded: string[] = [];
-  const initialize = Route.prototype.initialize;
-  vi.spyOn(Route.prototype, 'initialize').mockImplementation(function (this: Route, ...args: Parameters<Route['initialize']>) {
-    initialize.apply(this, args);
-    paths.push(this.absolutePath);
-  });
-  vi.spyOn(Route.prototype, 'enableGuard').mockImplementation(function (this: Route) {
-    guarded.push(this.absolutePath);
-  });
+/** ルートの木を、書いた順に並べる */
+const flatten = (routes: IRoute[]): IRoute[] => routes.flatMap((route) => [route, ...flatten(route.routeChildNodes)]);
+
+/** `markup` の router を /start で立ち上げ、ルートの絶対パス、守られているルート、console.error を見る */
+async function parseMarkup(markup: string): Promise<{ router: Router; paths: string[]; guarded: string[]; errors: string[] }> {
+  history.replaceState(null, '', '/start');
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-  await parse(router);
-  return { paths, guarded, errors: error.mock.calls.map((c) => String(c[0])) };
+  const router = await addRouter({ routes: `${markup}<wcs-route path="/start"></wcs-route>` });
+  const routes = flatten(router.routeChildNodes).filter((route) => route.absolutePath !== '/start');
+  return {
+    router,
+    paths: routes.map((route) => route.absolutePath),
+    guarded: routes.filter((route) => route.hasGuard).map((route) => route.absolutePath),
+    errors: error.mock.calls.map((c) => String(c[0])),
+  };
 }
 
 describe('parse — 囲むルート', () => {
   beforeEach(() => {
     document.body.innerHTML = '<template id="main"><slot></slot></template>';
+  });
+  afterEach(() => {
+    closePage();
     vi.restoreAllMocks();
   });
 
@@ -94,13 +92,13 @@ describe('parse — 囲むルート', () => {
   });
 
   it('module のスクリプトの無いガードは、ルートを閉じる側に倒し（guard を有効にしてリダイレクト）、その先を console.error で知らせること', async () => {
-    const failed = vi.spyOn(Route.prototype, 'notifyGuardHandlerLoadFailed');
-    const { guarded, errors } = await parseMarkup(
-      '<wcs-route path="/a"><wcs-guard-handler><script>export default () => true;</script></wcs-guard-handler></wcs-route>',
+    const { router, guarded, errors } = await parseMarkup(
+      '<wcs-route path="/"><h1>home</h1></wcs-route><wcs-route path="/a"><h1>a</h1><wcs-guard-handler><script>export default () => true;</script></wcs-guard-handler></wcs-route>',
     );
     expect(guarded).toEqual(['/a']);
-    expect(failed).toHaveBeenCalledTimes(1);
     expect(errors).toHaveLength(1);
+    await router.navigate('/a');
+    await vi.waitFor(() => expect(shown(router)).toBe('home'));
     expect(errors[0]).toContain('route "/a" has no src and no <script type="module">');
     expect(errors[0]).toContain('redirected to "/"');
   });
