@@ -10,6 +10,7 @@ export default {
     return this.$getAll("items.*.done", []).filter((done) => !done).length;
   },
   add() {
+    // (randomUUID: https and localhost only)
     this.items = this.items.concat({ id: crypto.randomUUID(), text: this.draft, done: false });
     this.draft = "";
   },

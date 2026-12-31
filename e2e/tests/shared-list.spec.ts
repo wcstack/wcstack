@@ -135,3 +135,22 @@ test("サインインしていない人、部屋に入れない人、サイン�
   expect(await dial()).toBe("403");
   expect(await dial(APP)).toBe("open");
 });
+
+test("ほかの人が書いた javascript: の URL は、押しても、このページで動かない", async ({ browser }) => {
+  const ann = await open(browser, "ann"), bob = await open(browser, "bob");
+  // (the list as an app of links would show it; written in before the page's scripts run)
+  await ann.addInitScript(() => {
+    document.addEventListener("readystatechange", () => {
+      if (document.readyState !== "interactive") return;
+      const li = document.querySelector<HTMLTemplateElement>("ul template")!.content.querySelector("li")!;
+      li.insertAdjacentHTML("beforeend", '<a href="#none" data-wcs="href: .text">open</a>');
+    });
+  });
+  await ann.reload();
+  for (const p of [ann, bob]) await expect(p.locator("#sync")).toHaveText("live");
+  await add(bob, "javascript:void(document.title='bob was here')");
+  await expect(texts(ann)).toHaveCount(1);
+  await expect(ann.locator("li a")).toHaveAttribute("href", "#none");
+  await ann.click("li a");
+  await expect(ann).toHaveTitle("A shared list");
+});

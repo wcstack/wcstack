@@ -1,11 +1,11 @@
 /**
  * client.test.ts — `$remote` のページの側（features/remote）: 切れる・遅れる・断られる接続の上で、ページとサーバーが同じになる。
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStateHub } from "../../src/hub";
 import { DECLARATION, installRemote } from "../../src/features/remote";
 import { StateSession } from "../../src/hub/server";
-import { connectWire, disk, fails, ids, J, nap, page as make, quiet, Rows, until, wire } from "./support";
+import { connectWire, disk, fails, ids, J, nap, page as make, quiet, Rows, until, Value, wire } from "./support";
 
 const definition = (): any => ({
   $remote: { url: "/x", paths: ["items", "!items.*.mine", "note"], status: "sync" }, $listKeys: { items: "id" }, items: [], note: "", sync: null,
@@ -105,6 +105,78 @@ describe("つながっている間", () => {
     expect(await fails(() => p.s.$remoteCall("say", 1))).toMatch(/args\.0: not a text/);
     expect(await fails(() => p.s.$remoteCall("say", "x".repeat(1_100_000)))).toBe("too large for one call");
     expect(p.s.$notKnown).toBeUndefined();
+  });
+
+  it("同じ値への続けての変更は、前の答えを待つ間まとまり、最後の値が届く。別の場所への変更は待たない", async () => {
+    wire.hub = serve(disk("a", "b"));
+    let saves: string[] = [];
+    const c = new Value("");
+    wire.hub.bind(c, { value: "note" });
+    c.save = async (v: any) => { await nap(20); saves.push(v); c.value = v; };
+    const p = page(), q = page();
+    await live(p, q);
+    for (let i = 1; i <= 30; i++) { p.s.note = "x".repeat(i); p.drain(); }
+    expect(p.s.sync.pending).toBe(2);
+    expect(await until(() => q.s.note === "x".repeat(30))).toBe(true);
+    await live(p);
+    expect(saves).toEqual(["x", "x".repeat(30)]);
+    // the order they were made in stays, and what is written elsewhere is sent at once
+    saves = [];
+    for (const v of ["1", "2", "3"]) { p.s.note = v; p.drain(); }
+    p.s["items.0.text"] = "after";
+    p.drain();
+    expect(p.s.sync.pending).toBe(3);
+    expect(await until(() => q.s["items.0.text"] === "after")).toBe(true);
+    expect([saves, q.s.note]).toEqual([["1", "3"], "3"]);
+  });
+
+  it("まとめて待っている変更も、前の変更が断られたとき、$remoteCall の前、ページを離れるときに送られる", async () => {
+    wire.hub = serve(disk("a"), (put) => put.some((x) => x.row.text === "bad"));
+    const p = page();
+    await live(p);
+    wire.lag = () => 5;
+    const type = (...all: string[]): void => { for (const v of all) { p.s["items.0.text"] = v; p.drain(); } };
+    type("bad", "better", "best");
+    expect(await until(() => p.s.sync.error === "not saved: constraint")).toBe(true);
+    expect(p.s["items.0.text"]).toBe("best");
+    expect(await until(() => wire.hub.c.disk.get("a").text === "best")).toBe(true);
+    await live(p);
+    expect(p.s.sync.error).toBeNull();
+    type("1", "2");
+    expect(await p.s.$remoteCall("say", "x")).toBe("x!");
+    expect(wire.hub.c.disk.get("a").text).toBe("2");
+    await live(p);
+    type("3", "4");
+    dispatchEvent(new Event("pagehide"));
+    type("5");
+    await live(p);
+    expect(wire.hub.c.disk.get("a").text).toBe("5");
+  });
+
+  it("断られた理由は、同じ場所への変更が通るか、ページが消すまで残る", async () => {
+    wire.hub = serve(disk("a", "b"), (put) => put.some((x) => x.row.text === "bad"));
+    const p = page(), why = "not saved: constraint";
+    await live(p);
+    const write = async (path: string, v: unknown): Promise<unknown> => { p.s[path] = v; p.drain(); await live(p); return p.s.sync.error; };
+    expect(await write("items.0.text", "bad")).toBe(why);
+    expect(await write("note", "n")).toBe(why);
+    expect(await write("items.1.text", "good")).toBe(why);
+    expect(await write("items.0.text", "good")).toBeNull();
+    expect(await write("items.0.text", "bad")).toBe(why);
+    p.s["sync.error"] = null;
+    p.drain();
+    expect(await write("note", "m")).toBeNull();
+  });
+
+  it("平文の HTTP のページ（crypto.randomUUID が無い）でも動く", async () => {
+    wire.hub = serve(disk("a"));
+    vi.stubGlobal("crypto", { getRandomValues: (a: Uint32Array) => a.fill(4294967295) });
+    const p = page();
+    vi.unstubAllGlobals();
+    await live(p);
+    p.s.note = "n";
+    p.drain();
+    expect(await until(() => wire.hub.read((s: any) => s.note) === "n")).toBe(true);
   });
 
   it("1 つの便に入らない大きさの変更は送らずに断る。大きくても入るものは送る", async () => {
@@ -351,6 +423,34 @@ describe("接続の渡し方", () => {
     expect(() => make({ $remote: { url: "/x" } }, false)).toThrow(/\$remote needs paths or windows/);
     installRemote(null as any);
     expect(() => make(definition(), false)).toThrow(/installRemote/);
+  });
+
+  it("他人の書いた URL が動かないように、script-guard が無ければ、名を挙げて読み込みで断る", async () => {
+    vi.resetModules();
+    const { hooks, installFeatures } = await import("../../src/hooks"), { Engine } = await import("../../src/engine"), { DirtyStrategy } = await import("../../src/strategy/dirty");
+    const { remote, installRemote } = await import("../../src/features/remote"), { listKeys } = await import("../../src/features/list-keys"), { scriptGuard } = await import("../../src/features/script-guard");
+    installFeatures([listKeys, remote]);
+    installRemote(() => ({ invoke: async () => null, close() {} }));
+    const start = (): void => hooks.element!(new Engine(definition(), new DirtyStrategy()) as any, "mounting");
+    expect(start).toThrow(/\$remote needs the add-on @wcstack\/state\/features\/script-guard/);
+    installFeatures([scriptGuard]);
+    expect(start).not.toThrow();
+  });
+
+  it("つなぎ直しまでの間は、ページごとに違う", async () => {
+    wire.hub = serve(disk("a"));
+    const waits: number[] = [];
+    for (const r of [0, 0.5, 0.999]) {
+      const p = page();
+      await live(p);
+      vi.spyOn(Math, "random").mockReturnValue(r);
+      const spy = vi.spyOn(globalThis, "setTimeout");
+      wire.links.at(-1)!.cut();
+      await until(() => p.s.sync.state === "offline");
+      waits.push(Math.round(Math.max(...spy.mock.calls.map((c) => c[1] ?? 0))));
+      spy.mockRestore();
+    }
+    expect(waits).toEqual([100, 150, 200]);
   });
 
   it("url と、サーバーの Core と同じ宣言が渡る。url の既定は /wcs-state", () => {
