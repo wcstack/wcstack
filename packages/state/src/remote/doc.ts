@@ -182,3 +182,16 @@ export function notJson(v: unknown, at = ""): string | undefined {
   }
   return at || "(the value)";
 }
+
+/** What a session on the server is to its connection (hub/server.ts StateSession): a page calls these and hears that. */
+export const DECLARATION = {
+  "protocol": "wc-bindable",
+  "version": 1,
+  "properties": [{ "name": "patch", "event": "wcs-state:patch" }],
+  "commands": [
+    { "name": "open", "async": true },
+    { "name": "push", "async": true },
+    { "name": "call", "async": true },
+    { "name": "window", "async": true },
+  ],
+} as const;

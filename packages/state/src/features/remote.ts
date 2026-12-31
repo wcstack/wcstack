@@ -11,21 +11,10 @@
 import type { Engine } from "../engine";
 import { chain, first, hooks, known, type Feature } from "../hooks";
 import { raiseError } from "../parser/raiseError";
-import { apply, clone, marks, type Op } from "../remote/doc";
+import { apply, clone, DECLARATION, marks, type Op } from "../remote/doc";
+export { DECLARATION } from "../remote/doc";
 import { Replica } from "../remote/replica";
 
-/** The server's Core as its declaration names it (hub/server.ts StateSession). */
-export const DECLARATION = {
-  "protocol": "wc-bindable",
-  "version": 1,
-  "properties": [{ "name": "patch", "event": "wcs-state:patch" }],
-  "commands": [
-    { "name": "open", "async": true },
-    { "name": "push", "async": true },
-    { "name": "call", "async": true },
-    { "name": "window", "async": true },
-  ],
-} as const;
 /** (called by the name in quotes: the build shortens the engine's own `invoke`) */
 export interface Link {
   invoke(name: string, ...args: unknown[]): Promise<any>;

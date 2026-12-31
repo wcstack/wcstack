@@ -17,7 +17,7 @@ import { recursion } from "../features/recursion";
 import { temporal } from "../features/temporal";
 import { raiseError } from "../parser/raiseError";
 import { explain, render } from "../diagnostics/explain";
-import { changes, clone, mark, marks, merge, valueAt, type ListOp, type Op } from "../remote/doc";
+import { changes, clone, DECLARATION, mark, marks, merge, valueAt, type ListOp, type Op } from "../remote/doc";
 import { Replica, patternOf } from "../remote/replica";
 import { dig, plant, under } from "../remote/paths";
 import { after, commandsOf, Judge, type Access, type Command } from "./access";
@@ -37,17 +37,7 @@ const hubs = new WeakMap<Engine, StateHub>();
 let installed = false;
 
 export class StateSession extends EventTarget {
-  static wcBindable = {
-    "protocol": "wc-bindable",
-    "version": 1,
-    "properties": [{ "name": "patch", "event": "wcs-state:patch" }],
-    "commands": [
-      { "name": "open", "async": true },
-      { "name": "push", "async": true },
-      { "name": "call", "async": true },
-      { "name": "window", "async": true },
-    ],
-  };
+  static wcBindable = DECLARATION;
   /** The rows this page has of each table, as it was last sent them. */
   readonly windows = new Map<string, Window>();
   /** What it asked for last. */

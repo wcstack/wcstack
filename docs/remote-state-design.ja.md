@@ -1,5 +1,5 @@
 # 設計: ページの state の一部をサーバーと共有する（`$remote`）
-<!-- doc-status: current — 今の挙動を説明する。挙動を変えるときはこの文書も変える -->
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 [English](./remote-state-design.md)
 
