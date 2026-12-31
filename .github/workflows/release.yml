@@ -243,10 +243,10 @@ jobs:
       # release against the previous release's state behavior. Link the sibling
       # (built fresh by "Build all packages" below) so the build and the tests see
       # "fresh state × server", same as ci.yml's server matrix job.
-      # @wcstack/server-lite is the same, once it is published (while private it is not in the list).
-      - name: Link sibling @wcstack/state into server and server-lite (registry lags until publish)
+      # @wcstack/server-lite and @wcstack/sync are the same.
+      - name: Link sibling @wcstack/state into server, server-lite and sync (registry lags until publish)
         run: |
-          for pkg in server server-lite; do
+          for pkg in server server-lite sync; do
             [ -d "packages/$pkg/node_modules" ] || continue
             rm -rf "packages/$pkg/node_modules/@wcstack/state"
             mkdir -p "packages/$pkg/node_modules/@wcstack"

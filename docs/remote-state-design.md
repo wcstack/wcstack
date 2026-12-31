@@ -99,7 +99,7 @@ which hub they are let into.)
 
 ## 7. What it does not do
 
-- **Sign-in, the `Origin` check, TLS, a limit on connections or on messages per second.** They belong to the app's server.
+- **Sign-in, the `Origin` check, TLS, a limit on connections or on messages per second.** They belong to the app's server; [`@wcstack/sync`](../packages/sync/README.md) asks it for the first two and refuses to start without them.
 - Several processes on one hub. Stores that hear of each other's writes can keep hubs of several processes equal; nothing here does that.
 - One transaction over two stores. The first is taken back when the second refuses, but a crash between the two leaves both as they are.
 - `$watch`, `$stream`, volumes and lifecycle callbacks on the server.

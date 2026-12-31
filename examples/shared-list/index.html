@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>A shared list</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "@wcstack/state/core": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.5.0/dist/split/core.js",
+        "@wcstack/state/features/list-keys": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.5.0/dist/split/features/list-keys.js",
+        "@wcstack/state/features/remote": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.5.0/dist/split/features/remote.js",
+        "@wcstack/sync/client": "https://cdn.jsdelivr.net/npm/@wcstack/sync@5.5.0/dist/client.esm.js"
+      }
+    }
+  </script>
+  <script type="module">
+    import { bootstrapState, installFeatures } from "@wcstack/state/core";
+    import listKeys from "@wcstack/state/features/list-keys";
+    import remote from "@wcstack/state/features/remote";
+    import { installSync } from "@wcstack/sync/client";
+
+    installSync();
+    installFeatures([listKeys, remote]);
+    bootstrapState();
+
+    // (no sign-in to speak of: a name in a cookie)
+    document.querySelector("#sign-in").addEventListener("submit", (e) => {
+      e.preventDefault();
+      document.cookie = `user=${new FormData(e.target).get("user")}; Path=/; SameSite=Lax`;
+      location.assign(`/?list=${new URLSearchParams(location.search).get("list") ?? "home"}`);
+    });
+  </script>
+</head>
+<body>
+  <wcs-state src="./state.js"></wcs-state>
+
+  <form id="sign-in">
+    <label>Name <input name="user" pattern="\w+" required placeholder="ann or bob"></label>
+    <button>Sign in</button>
+  </form>
+  <form method="post" action="/sign-out"><button>Sign out</button></form>
+  <p>Connection: <output id="sync" data-wcs="textContent: sync.state"></output></p>
+  <p id="error" role="alert" data-wcs="textContent: sync.error"></p>
+
+  <h1><input id="title" aria-label="Title" data-wcs="value#onchange: title"></h1>
+  <form data-wcs="onsubmit#prevent: add">
+    <input id="draft" aria-label="New item" data-wcs="value: draft">
+    <button>Add</button>
+  </form>
+  <ul>
+    <template data-wcs="for: items">
+      <li><label><input type="checkbox" data-wcs="checked: .done"> <span data-wcs="textContent: .text"></span></label></li>
+    </template>
+  </ul>
+  <p><b id="left" data-wcs="textContent: left"></b> left <button id="clean" data-wcs="onclick: removeDone">Remove what is done</button></p>
+</body>
+</html>
