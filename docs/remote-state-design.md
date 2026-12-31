@@ -3,7 +3,7 @@
 
 [日本語](./remote-state-design.ja.md)
 
-- **Status**: for 5.5, experimental. The names and the messages of §3 may change in a minor.
+- **Status**: since 5.5, experimental. The names and the messages of §3 may change in a minor.
 - **In one line**: the paths a page names are kept equal to the same `state.js` on a server, and everyone connected shares them.
 - **Usage**: the [state README](../packages/state/README.md#sharing-state-with-a-server-remote-wcstackstatehub). This document says why it is as it is, and what the pieces in between may rely on.
 
