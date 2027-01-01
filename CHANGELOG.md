@@ -32,6 +32,7 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 ### Documentation
 
 - `@wcstack/state`: [define-state.md](./packages/state/docs/define-state.md) shows how a state file that cannot import anything gets `defineState`'s types: a local function that returns what it is given, typed in a comment.
+- `$remote`: the [design document](./docs/remote-state-design.md#9-lineage) names what came before it, and what differs (#1114).
 
 ## [5.6.0] — 2027-01-01
 

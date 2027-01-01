@@ -132,3 +132,34 @@ hub は、届いた順に 1 つずつ仕事をする。
 `packages/state/__tests__/remote/` で、上の規則の 1 つずつ、悪意のあるクライアントが送れるもの、遅れる・断る・外から書かれるストアの
 でたらめな組み合わせ、接続が切れるページのでたらめな組み合わせを確かめる。どの場合も、最後には互いに、そして保存されたものと、等しくなる
 （`REMOTE_RUNS`・`REMOTE_SEED`）。`bundle.test.ts` は、短縮した名前の違う 2 つの配布物の間で、1 つのセッションを通して動かす。
+
+## 9. 系譜
+
+`$remote` を作る仕組みには、ほぼすべて先例がある。知っているものとの差で読めるように、また、先例がすでに出した答えを使えるように、名指ししておく。
+
+| 系譜 | すでに持っていたもの | `$remote` で異なる点 |
+|---|---|---|
+| **[Bayou](https://www.scs.stanford.edu/nyu/02fa/sched/bayou.pdf)**（Xerox PARC、1995） | 確定前の書き込みを見せる。1 台が決めた順序に合わせて、巻き戻してやり直す。書き込みごとに、前提の検査（dependency check）とマージ手続きを持つ | 複製どうしでは同期せず、順序は 1 つの hub が決める。前提の検査に当たるのは `was` で、ページの `was` を見るのは再起動の後の送り直しだけ。マージ手続きは無い |
+| **[ゲームの client-side prediction / server reconciliation](https://gabrielgambetta.com/client-side-prediction-server-reconciliation.html)**（Duke Nukem 3D、1996 年など） | 入力をすぐ手元に映し、番号を付けて送る。サーバーの状態の上に、未確認の入力を当て直す | 番号と当て直しは同じ。送るのは入力（意図）ではなく結果の差分なので、2 人の `count++` は 1 つ失われる |
+| **[Firebase Realtime Database](https://firebase.google.com/docs/database/security/core-syntax)**（2012） | パスで指す 1 本の木。`$` のワイルドカードを持つパスごとの規則。書く前の `data` と書いた後の `newData`。手元に先に映し、[断られたら戻す](https://firebase.googleblog.com/2016/11/what-happens-to-database-listeners-when-security-rules-reject-an-update.html) | 規則はデータベースの設定ではなく、アプリのサーバーの関数。上位の許可が下位にも及ぶのではなく、いちばん長い規則が決める。値は検査するのではなく、`shape` から作り直す。保存先はアプリのもの |
+| **[Meteor](https://guide.meteor.com/methods)**（2012） | 両側に置いた同じメソッドを、ページで模擬実行し、サーバーの結果で置き換える。コレクションごとの `allow` / `deny` | 同じ `state.js` を両側に置くが、模擬実行はしない。`$remoteCall` は答えを待つ。規則は操作ではなく、変更の前後を見る |
+| **ShareJS から [ShareDB](https://github.com/share/sharedb)**（2015） | JSON のパスへの操作の並びと、操作の変換（OT）。[数の加算、文字列の途中への挿入と削除](https://github.com/ottypes/json0)。問い合わせの購読 | 変換はしない。同じ値は後のものが残る。行は位置ではなく鍵で指す |
+| **[Figma](https://www.figma.com/blog/how-figmas-multiplayer-technology-works/)**、**[Liveblocks](https://liveblocks.io/docs/guides/how-conflict-resolution-works-in-liveblocks-sync)** | サーバーが順序を決め、物の 1 つのプロパティを単位に、後のものが残る | 単位は同じ（行の鍵と項目）。Figma は並びを物ごとの位置の値で持つが、ここでは鍵の列で送る。行ごとに保存するリストの並びは、保存先が決める |
+| **[Replicache](https://doc.replicache.dev/concepts/how-it-works)** から **[Zero](https://zero.rocicorp.dev/docs/custom-mutators)** | 変更の名前と引数を送り、サーバーで実行し直す。クライアントごとの最後の番号と、未確認の変更の積み直し | 番号（`acked`）と積み直しは同じ。送るのは名前と引数ではなく差分。Zero は PostgreSQL を要るものとし、ここでは読み書きの関数だけを求める |
+| **[tldraw sync](https://tldraw.dev/reference/sync-core/TLSyncClient)** | 部屋ごとに 1 つの権威。push / pull / rebase | いちばん近い形。対象が図形の記録ではなく、ページの state の名指したパス |
+| **[Vaadin の full-stack signals](https://vaadin.com/docs/latest/flow/ui-state/full-stack-signals)**（プレビュー） | 画面の状態を、サーバーと全員で共有する。同時の加算を失わない `incrementBy` | 共有用の signal を作るのではなく、すでにある state のパスを名指す。加算の操作は無い |
+| **[Cloudflare Agents の state](https://developers.cloudflare.com/agents/runtime/lifecycle/state/)** | 検証、保存、配信の順。状態を持つ、サーバー側の実体 | 書く単位は state の全体ではなく、変わったパス。アプリが今持っているサーバーの中で動く |
+
+調べた範囲で見つからなかったのは、次の組み合わせだけである。**1 つのパスの言葉が、画面への束縛、派生値（getter）、共有の範囲、変更の権限、lint と型の検査を貫く。**
+共有しても画面の側の書き方は変わらず、保存先はアプリのデータベースを読み書きする関数のままである。個々の要素には、どれも先例がある。
+
+先例の答えは、ここで決めたことと、まだ決めていないことにも関わる。
+
+- **変更の前と後を、規則に渡す**（§2 の `state` と `after`）。Firebase の `data` と `newData` がこれである。
+- **読んだ時から前提が変わったことを見つける。** Bayou は、これを書き込みごとの検査にした。`was` を再起動の後だけでなく、選んだパスでいつも見るなら、同じものになる。
+- **コマンドをページでも先に実行する**（§7）。Meteor と Replicache・Zero が行っている。どれも、ページで実行した結果を捨て、サーバーの結果を使う。Meteor は、両側で同じ ID を作れるように、乱数の種も送る。
+- **操作への許可より、名前の付いた操作を勧める。** [Meteor の手引き](https://guide.meteor.com/security)は、`allow` / `deny` を避けてメソッドを使うよう勧める。MongoDB の操作の種類を、すべて検査するのは
+  難しいからだという。`write` の規則は、操作ではなく、`shape` から作り直した結果を見るので、この理由は当たらない。いくつもの値を一度に正しく変えるものは、ここでも
+  コマンドのほうが書きやすい。
+
+どれも公開の文書で調べたもので、動かして比べてはいない。Yjs と Automerge（CRDT）、Phoenix LiveView、Colyseus、ElectricSQL、Convex は調べていない。

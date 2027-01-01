@@ -3982,7 +3982,8 @@ and the server from one version. [`@wcstack/sync`](../sync/README.md) has the co
 checks around what is described here: start with it, unless you want to write those yourself.
 
 `$remote` keeps the paths you name equal to the same state on a server, which every page connected to it
-shares. The rest of the state stays the page's own. Both sides run the same `state.js`:
+shares. The rest of the state stays the page's own. How it differs from what came before it (Firebase, Meteor, Replicache and
+others) is in the [design document](../../docs/remote-state-design.md#9-lineage). Both sides run the same `state.js`:
 
 ```js
 // state.js
