@@ -88,7 +88,7 @@ const config = store.config;
 const getConfig = store.getConfig;
 const setConfig = store.setConfig;
 
-var pkg = {"name":"@wcstack/debounce","version":"5.5.0"};
+var pkg = {"name":"@wcstack/debounce","version":"5.6.0"};
 
 /**
  * Build the wc-bindable `properties` list for a debounce/throttle element, with

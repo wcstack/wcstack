@@ -105,7 +105,7 @@ function draw({ url, baseUrl, baseHref, timeoutMs = DEFAULT_TIMEOUT_MS }, prepar
     }));
 }
 
-var version = "5.5.0";
+var version = "5.6.0";
 var pkg = {
 	version: version};
 

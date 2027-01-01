@@ -85,7 +85,7 @@ const config = store.config;
 const getConfig = store.getConfig;
 const setConfig = store.setConfig;
 
-var pkg = {"name":"@wcstack/screen-orientation","version":"5.5.0"};
+var pkg = {"name":"@wcstack/screen-orientation","version":"5.6.0"};
 
 /** Stable error codes for `<wcs-screen-orientation>`. */
 const WCS_SCREEN_ORIENTATION_ERROR_CODE = {

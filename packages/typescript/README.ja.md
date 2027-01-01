@@ -176,7 +176,7 @@ sidecar 規範が許す JSON-Schema サブセットだけ（`type` / `properties
 | `A \| B`（オブジェクトや混在プリミティブ） | `{ "anyOf": [A, B] }` |
 | 自分のコードのオブジェクトリテラル / interface / class | `{ "type": "object", "properties": …, "required": … }` |
 | `Date`、`Map`、`Set`、DOM 型、ライブラリ由来の型、`any`、`unknown`、`Record<string, T>`、インデックスシグネチャを持つオブジェクト型（`{ [year: number]: T }`、`{ [key: string]: T }`） | **素の `{}`** |
-| 自分で書いた項目から作る、ライブラリのマップ型（`@wcstack/state/hub` の `Data<typeof shape>`） | その項目。5.6（未リリース）から。それまでは素の `{}` |
+| 自分で書いた項目から作る、ライブラリのマップ型（`@wcstack/state/hub` の `Data<typeof shape>`） | その項目。5.6 から。それまでは素の `{}` |
 | `get x(): T` | `x: T` — getter はメンバー |
 | `get "users.*.ageCategory"(): string` | `users.items.properties.ageCategory` に注入 — パス getter は計算先のパスのメンバー。4.31 から、複数のパスへ宣言したもの（`get "users.*.full,staff.*.full"()`）はそれぞれのパスに（以前は捨てていた） |
 | メソッド、関数値プロパティ、`$` 始まりキー（`$watch`・`$commandTokens` …） | 捨てる |

@@ -4057,7 +4057,7 @@ server.on("upgrade", async (req, socket, head) => {
   field. A name, a field or a size that is not in it is refused, and it cannot express a function or a
   reference. A field the shape does not have never leaves the server.
 - **The types of the shared values can be read from `shape`**, so that the page does not write them again.
-  Since 5.6 (not released yet). `Data` is a type only: the page loads nothing of the server's.
+  Since 5.6. `Data` is a type only: the page loads nothing of the server's.
 
   ```js
   // shape.js, for the server
@@ -4116,7 +4116,7 @@ bootstrapState();
 ```
 
 - **`script-guard` belongs to it.** What others wrote is shown on this page, and a `javascript:` URL of theirs, bound to
-  `href`, would run here when it is clicked. Since 5.6 (not released yet) a `$remote` without this add-on stops the page and names it.
+  `href`, would run here when it is clicked. Since 5.6 a `$remote` without this add-on stops the page and names it.
 - `remote` is not in the full entries: a page with `$remote` uses [`/core` and the add-ons](#split-entries-only-the-features-you-use).
   With the `diagnostics` add-on, a `$remote` without `remote` stops the page and names it.
 - After a cut the page connects again by itself, sends what was not answered and receives what it missed. A
@@ -4125,7 +4125,7 @@ bootstrapState();
   ask before the page is left (`beforeunload`) while it is not 0.
 - **What is sent is the result, not what was meant.** `this.count++` sends `1`: when two do it at once, one is lost. Let the
   server count: a method in `commands`, called with `$remoteCall`.
-- Since 5.6 (not released yet), a value that is written again before the last write of it was answered waits for that answer,
+- Since 5.6, a value that is written again before the last write of it was answered waits for that answer,
   and only its latest state is sent: a text that is typed is not one save for each key. `sync.error` stays until a change at the same place
   is saved, or until the page takes it away: `this["sync.error"] = null`.
 - **Who the user is, and the `Origin` of the connection, are checked by your server** before `hub.session(user)`.

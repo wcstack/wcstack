@@ -1,6 +1,6 @@
 {
   "name": "@wcstack/server-lite",
-  "version": "5.5.0",
+  "version": "5.6.0",
   "description": "Server-side rendering for wcstack pages without a DOM: the same HTML as @wcstack/server, written as text.",
   "type": "module",
   "main": "./dist/index.esm.js",
@@ -51,7 +51,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@wcstack/state": "5.5.0",
+    "@wcstack/state": "5.6.0",
     "acorn": "^8.18.0",
     "parse5": "^8.1.1"
   },

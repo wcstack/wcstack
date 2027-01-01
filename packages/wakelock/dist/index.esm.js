@@ -85,7 +85,7 @@ const config = store.config;
 const getConfig = store.getConfig;
 const setConfig = store.setConfig;
 
-var pkg = {"name":"@wcstack/wakelock","version":"5.5.0"};
+var pkg = {"name":"@wcstack/wakelock","version":"5.6.0"};
 
 /** Stable error codes for `<wcs-wakelock>`. */
 const WCS_WAKELOCK_ERROR_CODE = {

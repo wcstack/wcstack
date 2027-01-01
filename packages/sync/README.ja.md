@@ -87,7 +87,7 @@ installFeatures([listKeys, scriptGuard, remote]);
 bootstrapState();
 ```
 
-`script-guard` は、ほかの人が共有の状態に入れた `javascript:` URL が、このページで動くのを防ぎます。省かないでください。5.6（未リリース）から、これが無いと `$remote` は始まりません。
+`script-guard` は、ほかの人が共有の状態に入れた `javascript:` URL が、このページで動くのを防ぎます。省かないでください。5.6 から、これが無いと `$remote` は始まりません。
 
 `state.js` の `crypto.randomUUID()` があるのは、`https:` と `localhost` だけです。社内ネットワークの `http:` のページでは、`crypto.getRandomValues(new Uint32Array(4)).join("-")` で鍵を作ってください。
 
@@ -167,7 +167,7 @@ if (cookie) headers.append("Set-Cookie", cookie);        // この応答は、�
 | `recheck()` | すべての接続を今見直します |
 | `end(ms = 8000)` | 新しく入れるのをやめ、ページに後で来るよう伝え、保存中のものを待ちます |
 
-ほかの指定: `recheck`（5,000 ms。5.6（未リリース）から、全員を同じ瞬間には見ず、この時間の中に分けて見ます）、`idle`（だれもいない部屋を開けておく秒数。30、`mode: "single"` では 1,800）、`most`（同時に開く部屋の数。上限なし、`mode: "single"` では 10,000）、`history`（戻ってきたページのために残す変更の数。1,000）。
+ほかの指定: `recheck`（5,000 ms。5.6 から、全員を同じ瞬間には見ず、この時間の中に分けて見ます）、`idle`（だれもいない部屋を開けておく秒数。30、`mode: "single"` では 1,800）、`most`（同時に開く部屋の数。上限なし、`mode: "single"` では 10,000）、`history`（戻ってきたページのために残す変更の数。1,000）。
 
 このパッケージの上に何かを作るときのために、`open(hub, room)` があります。部屋ごとに一度、保存先を読んだ後に呼ばれ、その hub に `hub.bind` でほかのものをつなげます。返した関数は、部屋が閉じるときに呼ばれます。そこでつないだものが保存する共有パスは、`kept` に書きます。
 

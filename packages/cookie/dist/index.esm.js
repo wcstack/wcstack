@@ -85,7 +85,7 @@ const config = store.config;
 const getConfig = store.getConfig;
 const setConfig = store.setConfig;
 
-var pkg = {"name":"@wcstack/cookie","version":"5.5.0"};
+var pkg = {"name":"@wcstack/cookie","version":"5.6.0"};
 
 /** Stable error codes of `errorInfo` (public keys: they do not change). */
 const WCS_COOKIE_ERROR_CODE = {

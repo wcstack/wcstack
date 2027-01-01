@@ -86,7 +86,7 @@ const config = store.config;
 const getConfig = store.getConfig;
 const setConfig = store.setConfig;
 
-var pkg = {"name":"@wcstack/camera","version":"5.5.0"};
+var pkg = {"name":"@wcstack/camera","version":"5.6.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.

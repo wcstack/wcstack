@@ -779,8 +779,31 @@ declare class Replica {
 /** What a person may be told. Every other error is the server's own business. */
 declare class Refusal extends Error {
 }
+declare const IS: unique symbol;
+type Flat<T> = {
+    [K in keyof T]: T[K];
+};
+/** What a type of `t`, or an object of them, says of a value. What is `t.maybe` may be missing. */
+type Of<X> = X extends Type<infer V> ? V : X extends object ? Flat<{
+    -readonly [K in keyof X as null extends Of<X[K]> ? never : K]: Of<X[K]>;
+} & {
+    -readonly [K in keyof X as null extends Of<X[K]> ? K : never]?: Of<X[K]>;
+}> : never;
+type Joined<U> = (U extends unknown ? (u: U) => void : never) extends (all: infer I) => void ? I : never;
+/** `"user.name": X` is `{ user: { name: X } }`. */
+type At<P, V> = P extends `${infer K}.${infer Rest}` ? {
+    [_ in K]: At<Rest, V>;
+} : {
+    [_ in P & string]: V;
+};
+/** The types of the shared paths, read from `access.shape`: `Data<typeof access.shape>`. Nothing of it exists when the program runs. */
+type Data<S extends (types: any) => object> = Flat<Joined<{
+    [P in keyof ReturnType<S>]: At<P, Of<ReturnType<S>[P]>>;
+}[keyof ReturnType<S>]>>;
 /** One kind of value. `take`: what came in, built anew, or a Refusal. `give`: what may go out of the server's own value. */
-declare abstract class Type {
+declare abstract class Type<V = unknown> {
+    /** For the compiler only: what a value of this type is (`Data`). */
+    readonly [IS]?: V;
     readonly nullable: boolean;
     abstract take(v: unknown, path: string): unknown;
     abstract give(v: unknown, path: string, lost: (path: string) => void): unknown;
@@ -804,19 +827,19 @@ interface TableOptions {
 }
 /** The whole language of shapes. A limit is part of a type: there is no text or list without one. */
 declare const t: Readonly<{
-    text: (max?: number) => Type;
-    number: (min?: number, max?: number) => Type;
-    integer: (min?: number, max?: number) => Type;
+    text: (max?: number) => Type<string>;
+    number: (min?: number, max?: number) => Type<number>;
+    integer: (min?: number, max?: number) => Type<number>;
     /** A row's key: a text or a whole number. */
-    id: (max?: number) => Type;
-    flag: () => Type;
-    oneOf: (...values: (string | number)[]) => Type;
+    id: (max?: number) => Type<string | number>;
+    flag: () => Type<boolean>;
+    oneOf: <V extends (string | number)[]>(...values: V) => Type<V[number]>;
     /** null, or no such field. */
-    maybe: (of: unknown) => Type;
-    list: (of: unknown, max?: number) => Type;
-    fields: (of: Record<string, unknown>) => Type;
+    maybe: <X>(of: X) => Type<Of<X> | null>;
+    list: <X>(of: X, max?: number) => Type<Of<X>[]>;
+    fields: <X extends Record<string, unknown>>(of: X) => Type<Of<X>>;
     /** The rows of a `$remote.windows` list, and what a page may ask of them: nothing is found or sorted by what is not named here. */
-    table: (of: Record<string, unknown>, options?: TableOptions) => Type;
+    table: <X extends Record<string, unknown>>(of: X, options?: TableOptions) => Type<Of<X>[]>;
 }>;
 /** For another way in than a page (a webhook's body): what `of` declares, built from a JSON text. Throws at anything else. */
 declare function receiver(of: (types: typeof t) => unknown): (body: string) => unknown;
@@ -1140,4 +1163,4 @@ declare class StateHub {
 declare function createStateHub(definition: any, options: HubOptions): StateHub;
 
 export { NotSaved, Refusal, StateHub, StateSession, createStateHub, receiver };
-export type { Access, Asked, Command, How, HubOptions, Query, RowChanges, Rule, Shape };
+export type { Access, Asked, Command, Data, How, HubOptions, Query, RowChanges, Rule, Shape };

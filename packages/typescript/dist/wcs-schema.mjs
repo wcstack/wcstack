@@ -285,7 +285,7 @@ function convertType(type, depth, ctx, isRoot) {
     if (callable && ctx.checker.getPropertiesOfType(type).length === 0)
         return {};
     const symbol = type.getSymbol() ?? type.aliasSymbol;
-    if (symbol !== undefined && isLibrarySymbol(symbol, ctx))
+    if (symbol !== undefined && isLibrarySymbol(symbol, ctx) && !isOwnMapped(type, ctx))
         return {};
     return convertObject(type, depth, ctx, isRoot);
 }
@@ -421,6 +421,12 @@ function isOptional(symbol, type) {
     if (symbol.flags & ts.SymbolFlags.Optional)
         return true;
     return type.isUnion() && type.types.some((t) => (t.flags & ts.TypeFlags.Undefined) !== 0);
+}
+/** What a library's mapped type makes of the author's own fields (`Data<typeof access.shape>`, zod's `infer`): its members are declared in the author's code. */
+function isOwnMapped(type, ctx) {
+    if ((type.objectFlags & ts.ObjectFlags.Mapped) === 0)
+        return false;
+    return type.getProperties().some((p) => (p.declarations?.length ?? 0) > 0 && !isLibrarySymbol(p, ctx));
 }
 /** Declared in a default lib (`lib.*.d.ts`) or under node_modules → opaque `{}` (Date, Map, DOM types, third-party classes). */
 function isLibrarySymbol(symbol, ctx) {
@@ -834,7 +840,7 @@ function loadSchemaCore() {
     return cached;
 }
 
-var version = "5.5.0";
+var version = "5.6.0";
 var pkg = {
 	version: version};
 

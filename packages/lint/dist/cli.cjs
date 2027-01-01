@@ -2771,7 +2771,7 @@ function getWcsManifest() {
 }
 
 // ../state/package.json
-var version = "5.5.0";
+var version = "5.6.0";
 
 // src/service/wcsManifest.ts
 var ENGINE_VERSION = version;

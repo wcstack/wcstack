@@ -176,7 +176,7 @@ Only the JSON-Schema subset the sidecar spec allows (`type`, `properties`, `requ
 | `A \| B` (objects or mixed primitives) | `{ "anyOf": [A, B] }` |
 | object literals, interfaces, classes from your code | `{ "type": "object", "properties": …, "required": … }` |
 | `Date`, `Map`, `Set`, DOM types, anything from a library, `any`, `unknown`, `Record<string, T>`, an object type with an index signature (`{ [year: number]: T }`, `{ [key: string]: T }`) | a **bare `{}`** |
-| A library's mapped type over fields you wrote (`Data<typeof shape>` of `@wcstack/state/hub`) | its fields, since 5.6 (not released yet); a bare `{}` before |
+| A library's mapped type over fields you wrote (`Data<typeof shape>` of `@wcstack/state/hub`) | its fields, since 5.6; a bare `{}` before |
 | `get x(): T` | `x: T` — getters are members |
 | `get "users.*.ageCategory"(): string` | injected as `users.items.properties.ageCategory` — a path getter is a member at the path it computes; since 4.31, one declared for several paths (`get "users.*.full,staff.*.full"()`) at each of them (it was dropped) |
 | methods, function-valued properties, `$`-prefixed keys (`$watch`, `$commandTokens`, …) | dropped |

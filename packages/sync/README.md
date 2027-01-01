@@ -87,7 +87,7 @@ installFeatures([listKeys, scriptGuard, remote]);
 bootstrapState();
 ```
 
-`script-guard` keeps a `javascript:` URL that somebody else put into the shared state from running on this page. Do not leave it out: since 5.6 (not released yet), `$remote` does not start without it.
+`script-guard` keeps a `javascript:` URL that somebody else put into the shared state from running on this page. Do not leave it out: since 5.6, `$remote` does not start without it.
 
 `crypto.randomUUID()` in `state.js` exists on `https:` and on `localhost` only. For a page over plain `http:` on a network of your own, make the key with `crypto.getRandomValues(new Uint32Array(4)).join("-")`.
 
@@ -169,7 +169,7 @@ A list with `$listKeys` has the order of its store: `load` decides it. A new row
 | `recheck()` | Looks at every connection now |
 | `end(ms = 8000)` | Takes nobody in any more, tells the pages to come again, and waits for what is being saved |
 
-Options besides those above: `recheck` (5,000 ms; since 5.6 (not released yet) the connections are looked at spread over that time, not all in one moment), `idle` (how many seconds a room nobody is in stays open: 30, or 1,800 with `mode: "single"`), `most` (rooms at once: no limit, or 10,000), `history` (changes kept for a page that comes back: 1,000).
+Options besides those above: `recheck` (5,000 ms; since 5.6 the connections are looked at spread over that time, not all in one moment), `idle` (how many seconds a room nobody is in stays open: 30, or 1,800 with `mode: "single"`), `most` (rooms at once: no limit, or 10,000), `history` (changes kept for a page that comes back: 1,000).
 
 For what is built on this package, `open(hub, room)` is called once for each room, when its stores have been read. It may `hub.bind` more to the hub, and gives a function that is called when the room is closed. `kept` names the shared paths that what it binds keeps.
 
