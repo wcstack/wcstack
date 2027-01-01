@@ -27,18 +27,18 @@
   },
   "split/core.js (with its chunks)": {
     "files": 13,
-    "bytes": 58820,
-    "gzip": 25534
+    "bytes": 58815,
+    "gzip": 25529
   },
   "split/features/after-render.js (beyond the core)": {
     "files": 1,
     "bytes": 1123,
-    "gzip": 649
+    "gzip": 647
   },
   "split/features/delegation.js (beyond the core)": {
     "files": 1,
     "bytes": 757,
-    "gzip": 489
+    "gzip": 490
   },
   "split/features/devtools.js (beyond the core)": {
     "files": 1,
@@ -48,22 +48,22 @@
   "split/features/diagnostics.js (beyond the core)": {
     "files": 1,
     "bytes": 48063,
-    "gzip": 18592
+    "gzip": 18590
   },
   "split/features/formats.js (beyond the core)": {
     "files": 1,
     "bytes": 4914,
-    "gzip": 1714
+    "gzip": 1713
   },
   "split/features/forms.js (beyond the core)": {
     "files": 1,
     "bytes": 3630,
-    "gzip": 1667
+    "gzip": 1670
   },
   "split/features/list-keys.js (beyond the core)": {
     "files": 1,
     "bytes": 2277,
-    "gzip": 1158
+    "gzip": 1159
   },
   "split/features/native-commands.js (beyond the core)": {
     "files": 1,
@@ -73,12 +73,12 @@
   "split/features/recursion.js (beyond the core)": {
     "files": 1,
     "bytes": 5955,
-    "gzip": 2627
+    "gzip": 2626
   },
   "split/features/release.js (beyond the core)": {
     "files": 1,
     "bytes": 1025,
-    "gzip": 541
+    "gzip": 539
   },
   "split/features/remote.js (beyond the core)": {
     "files": 1,
@@ -88,7 +88,7 @@
   "split/features/scopes.js (beyond the core)": {
     "files": 1,
     "bytes": 25907,
-    "gzip": 9683
+    "gzip": 9675
   },
   "split/features/script-guard.js (beyond the core)": {
     "files": 1,
@@ -98,16 +98,16 @@
   "split/features/ssr.js (beyond the core)": {
     "files": 1,
     "bytes": 18470,
-    "gzip": 7149
+    "gzip": 7142
   },
   "split/features/temporal.js (beyond the core)": {
     "files": 1,
     "bytes": 10005,
-    "gzip": 4065
+    "gzip": 4068
   },
   "split/auto.js (beyond the core)": {
     "files": 1,
     "bytes": 1171,
-    "gzip": 678
+    "gzip": 674
   }
 }
