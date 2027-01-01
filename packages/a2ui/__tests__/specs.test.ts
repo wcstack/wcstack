@@ -108,6 +108,15 @@ describe("アプリの要素からカタログを作る", () => {
     expect(components).toHaveLength(1);
     for (const c of components) expect(() => checkComponent(c, "https://shop.example/c", "")).not.toThrow();
   });
+  it("文字の選択肢だけの enum は、選択肢として渡す。ほかのものが混ざれば、ただの値", () => {
+    const types = { inputs: { size: { schema: { enum: ["s", "l"] } }, max: { schema: { enum: [1, "all"] } } } };
+    const { properties } = defineCatalog("c4", [{ name: "Sized", tag: "x-sized", wcBindable, types }]).catalog.components.Sized;
+    expect(properties.size).toEqual({ type: "string", enum: ["s", "l"] });
+    expect(properties.max).toEqual({ $ref: "common_types.json#/$defs/DynamicValue" });
+    const sized = (size: string) => () => checkComponent({ id: "a", component: "Sized", size }, "c4", "");
+    expect(sized("l")).not.toThrow();
+    expect(sized("xl")).toThrow();
+  });
   it("定義済みの要素からは、宣言を読む", () => {
     customElements.define("x-read", class extends HTMLElement { static wcBindable = { protocol: "wc-bindable", version: 1, properties: [] }; });
     expect(defineCatalog("c2", [{ name: "Read", tag: "x-read" }]).catalog.components.Read).toEqual({ type: "object", properties: { component: { const: "Read" } }, required: ["component"] });
