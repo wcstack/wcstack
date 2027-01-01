@@ -4000,7 +4000,7 @@ back, with the reason in `sync.error`; what others wrote arrives as if the page 
 
 | `$remote` | |
 |---|---|
-| `paths` | What is shared. `"items"`: the value and everything under it. `"!items.*.editing"`: left out, each side has its own. `"rows.*.done"`: only that field of the rows both sides have; the list is loaded by the page. A path with `*` needs `$listKeys`. A getter cannot be shared: share what it computes from |
+| `paths` | What is shared. `"items"`: the value and everything under it. `"!items.*.editing"`: left out, each side has its own. `"rows.*.done"`: only that field of the rows both sides have; the list is loaded by the page. A path with `*` needs `$listKeys`. So does, since 5.7 (not released yet), every list of objects: the name of the key's field, not a function. A getter cannot be shared: share what it computes from |
 | `windows` | Large lists: `{ rows: { query: "ask", total: "count" } }`. The page has only the rows that the value at `ask` names, `{ where, order, offset, limit }`, and `count` is how many there are |
 | `commands` | The methods pages may ask the server to run: `await this.$remoteCall("clear", …)` |
 | `status` | Where `{ state, pending, error, user, loading }` is written. `state` is `connecting`, `live`, `offline`, `signed-out`, `refused` or `user-changed` (somebody else signed in: the page sends nothing of the first one's and stays disconnected, so ask for a reload). After the last three it does not connect again |
@@ -4076,6 +4076,7 @@ server.on("upgrade", async (req, socket, head) => {
 - **A change is saved first and sent after.** `static stores` names the method that keeps a value. When it
   throws, the change is undone and only the page that asked is told; the `reason` of what it throws is shown to
   that user. A path with no store lives in this process only: `hub.loose(boundPaths)` lists them.
+  The hub waits for `save` as long as it takes, and everybody's next change waits with it: give your database a time limit.
 - **Rows can be saved one by one**: `static tables = { rows: { find, get, save } }`, and a list of `windows`
   needs it — see the [design document](../../docs/remote-state-design.md#5-stores).
 - The server's own code writes with `hub.write((s) => …)`, all of it or none, and reads with `hub.read((s) => …)`.
@@ -4123,6 +4124,9 @@ bootstrapState();
   change is applied once. `4401` and `4403` as the close code mean "signed out" and "refused": it does not try again.
 - **A change that is not answered yet lives in the page's memory.** It survives a cut, not a reload: show `sync.pending`, or
   ask before the page is left (`beforeunload`) while it is not 0.
+- **A row is found by its key, never by its position.** Without the name of a key's field in `$listKeys`, a change could land in
+  another row when somebody removed one above it. Since 5.7 (not released yet) `createStateHub` refuses such a list of objects. A list of
+  values (`number[]`, `number[][]`) needs no key: it is sent whole, and the last one to write it wins.
 - **What is sent is the result, not what was meant.** `this.count++` sends `1`: when two do it at once, one is lost. Let the
   server count: a method in `commands`, called with `$remoteCall`.
 - Since 5.6, a value that is written again before the last write of it was answered waits for that answer,

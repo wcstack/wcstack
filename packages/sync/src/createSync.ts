@@ -28,6 +28,11 @@ export interface SyncOptions {
   kept?: readonly string[];
   /** Every how many ms each connection is looked at again: whether `authenticate` and `room` still let it in (5,000). */
   recheck?: number;
+  /**
+   * How many seconds a function of `stores` may take to answer (30). Then it is not waited for any more: a save is refused, and what is
+   * there is read again.
+   */
+  patience?: number;
   /** How many seconds a room nobody is in stays open (30; with `mode: "single"` 1,800). */
   idle?: number;
   /** How many rooms there may be at once (no limit; with `mode: "single"` 10,000). */
@@ -93,13 +98,14 @@ const logger = {
 };
 
 export async function createSync(options: SyncOptions): Promise<Sync> {
-  const { state, access, origins, stores = {}, unsaved = [], open, kept = [], recheck: every = 5000, history } = options;
+  const { state, access, origins, stores = {}, unsaved = [], open, kept = [], recheck: every = 5000, patience = 30, history } = options;
   const gate = gateOf(access, () => origins.some((o) => o.startsWith("https:"))),
     single = access.mode === "single",
     alone = gate.room === false;
   const { idle = single ? 1800 : 30, most = single ? 10_000 : Infinity } = options;
   // (a timer takes no more than 31 bits, and would run all the time with more)
-  if (!(every > 0 && every < 2 ** 31 && idle >= 0 && most > 0)) throw new Error("createSync: recheck, idle and most are numbers");
+  if (!(every > 0 && every < 2 ** 31 && patience > 0 && patience * 1000 < 2 ** 31 && idle >= 0 && most > 0))
+    throw new Error("createSync: recheck, patience, idle and most are numbers");
   if (!Array.isArray(origins) || !origins.length)
     throw new Error('createSync: origins is needed: the pages that may connect, as "https://shop.example"');
   for (const o of origins)
@@ -112,7 +118,7 @@ export async function createSync(options: SyncOptions): Promise<Sync> {
   const keepers = Object.entries(stores).map(([path, s]) => {
     const key = state.$listKeys?.[path];
     const k = keeperOf(path, s, trial.isTable(path), typeof key === "string" ? key : undefined);
-    k.bind(trial, k.make(null));
+    k.bind(trial, k.make(null, patience * 1000));
     return k;
   });
   const given = Object.keys(stores),
@@ -145,10 +151,14 @@ export async function createSync(options: SyncOptions): Promise<Sync> {
   }
   async function make(name: string): Promise<Room> {
     const hub = newHub(),
-      cores = new Map(keepers.map((k) => [k.path, k.make(name === ONE ? null : name)]));
+      cores = new Map(keepers.map((k) => [k.path, k.make(name === ONE ? null : name, patience * 1000)]));
     await Promise.all([...cores.values()].map((c) => c.load()));
     for (const k of keepers) k.bind(hub, cores.get(k.path)!);
-    const close = (await open?.(hub, name === ONE ? null : name)) || ((): void => {});
+    const more = await open?.(hub, name === ONE ? null : name);
+    const close = (): void => {
+      for (const c of cores.values()) c.close();
+      more?.();
+    };
     // (what it said of itself just now, it says again to the next one)
     hub.wrote = false;
     return { hub, cores, close, busy: 0, left: Date.now() };

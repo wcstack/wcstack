@@ -8,8 +8,19 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+### Upgrading
+
+- `$remote`, `@wcstack/sync`: a shared list of objects needs the name of its key's field in `$listKeys`, a list in a row too (`"items.*.parts": "id"`). Without it, or with a function there, the server does not start, and names the list. See Fixed.
+- `@wcstack/sync`: a function of `stores` that takes longer than 30 seconds is not waited for any more. Set `patience` if yours may.
+
+### Added
+
+- `@wcstack/sync`: **`patience`, how many seconds a function of `stores` may take (30)**, and an `AbortSignal` as the last argument of each, aborted when it is over.
+
 ### Fixed
 
+- `@wcstack/state`, `@wcstack/sync`: **a change of a row in a shared list without a key could land in another row**, for everybody and in the database, when somebody had removed a row above it. It was sent by the row's position. `createStateHub` and `createSync` refuse such a list of objects at the start; a list of values in a list (`number[][]`) is sent whole; and the server takes no position from a page any more (#1109).
+- `@wcstack/sync`: **a store that never answered stopped its room for good**, every other path in it too, until the server was started again; a `load` that never answered kept the room closed. The save is refused after `patience`, the changes behind it go on, and what is there is read again (#1111).
 - `@wcstack/lint`: **`wcs/event-token-unbound` and `wcs/command-token-unbound` know the other half of an app of `@wcstack/app-server`.** A token that only `server.html` fires (`<wcs-server-schedule>`, `<wcs-server-webhook>`) was reported on `index.html` as one that nothing fires, so a correct app failed under `--strict`. What is bound in the `server.html` beside the page counts when both load the same state file.
 
 ### Documentation

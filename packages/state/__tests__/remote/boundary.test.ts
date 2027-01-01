@@ -45,7 +45,7 @@ const messages: Record<string, [string, ...any[]]> = {
   look: ["window", "stock", { where: { name: { contains: "a", from: "A" } }, order: ["-name"], offset: 0, limit: 5 }], "look plain": ["window", "stock", { where: { name: "A" }, order: "name" }], "look none": ["window", "stock", null],
   "*stock": ["push", "p1", 1, [["=", ["stock", ["id", "a"], "name"], "new"]]], "*stocks": ["push", "p1", 1, [["~", ["stock"], "id", ["b"], [["a", { id: "c", name: "C" }]]]]],
   open: ["open", "p1", null], "open at": ["open", "p1", ["run", 0]], "*set": ["push", "p1", 1, [["=", ["title"], "new"]]], "*nested": ["push", "p1", 1, [["=", ["user", "name"], "new"]]],
-  "*field": ["push", "p1", 1, [["=", ["cards", ["id", "a"], "text"], "new"]]], "*index": ["push", "p1", 1, [["=", ["cards", ["id", "a"], "tags", 0], "new"]]], "*row": ["push", "p1", 1, [["=", ["cards", ["id", "a"]], { id: "a", text: "new", tags: ["q"], n: 3 }]]],
+  "*field": ["push", "p1", 1, [["=", ["cards", ["id", "a"], "text"], "new"]]], "*values": ["push", "p1", 1, [["=", ["cards", ["id", "a"], "tags"], ["new"]]]], "*row": ["push", "p1", 1, [["=", ["cards", ["id", "a"]], { id: "a", text: "new", tags: ["q"], n: 3 }]]],
   "*list": ["push", "p1", 1, [["~", ["cards"], "id", ["b"], [["a", { id: "c", text: "C", tags: [], n: null }]], ["c", "a"]]]], again: ["push", "p1", 1, [["=", ["title"], "new"]], ["1-a-b"]],
   "*call": ["call", "rename", ["joe", { loud: true }]], leak: ["call", "leak", []], boom: ["call", "boom", []],
 };
@@ -75,6 +75,22 @@ function* near(m: any): Generator<any> {
     }
   }
 }
+
+describe("鍵の無いオブジェクトのリスト", () => {
+  const make = (state: any, shape: any) => () => createStateHub({ $remote: { paths: Object.keys(state).filter((k) => k[0] !== "$") }, ...state }, { access: { shape } });
+  it("行を取り違えるので、共有する前に、名を挙げて断る（関数の鍵・入れ子も）", () => {
+    const rows = (t: any): any => ({ rows: t.list({ id: t.id(), subs: t.maybe(t.list({ id: t.id() })) }) });
+    expect(make({ rows: [] }, rows)).toThrow('$remote "rows" needs $listKeys "rows"');
+    expect(make({ $listKeys: { rows: (r: any) => r.id }, rows: [] }, rows)).toThrow('$remote "rows" needs $listKeys "rows"');
+    expect(make({ $listKeys: { rows: "id" }, rows: [] }, rows)).toThrow('$remote "rows.*.subs" needs $listKeys "rows.*.subs"');
+    expect(make({ o: {} }, (t: any) => ({ o: { deep: t.list({ id: t.id() }) } }))).toThrow('$remote "o.deep" needs');
+    expect(make({ $listKeys: { rows: "id", "rows.*.subs": "id" }, rows: [] }, rows)).not.toThrow();
+  });
+  it("値のリストと、共有しないリストには求めない", () => {
+    expect(make({ grid: [[1]] }, (t: any) => ({ grid: t.list(t.list(t.integer())) }))).not.toThrow();
+    expect(make({ $remote: { paths: ["rows", "!rows.*.subs"] }, $listKeys: { rows: "id" }, rows: [] }, (t: any) => ({ rows: t.list({ id: t.id(), subs: t.list({ id: t.id() }) }) }))).not.toThrow();
+  });
+});
 
 describe("送られるものをどう変えても", () => {
   const builtins = (): string => [Object, Array, Function, String, Promise].map((c) => Reflect.ownKeys(c.prototype).length).join() + ({} as any).admin;
@@ -153,7 +169,7 @@ describe("形（shape）の宣言", () => {
     expect(await fails(() => put("text"))).toBe("text: missing");
     expect(await fails(() => put("text", "a", "b"))).toBe("text: malformed");
     expect(await fails(() => b.push("p", 1, [["=", ["text", "length"], 1]]))).toBe("text: has nothing inside");
-    expect(await fails(() => b.push("p", 1, [["=", ["list", 2], 1]]))).toMatch(/^list: not an integer/);
+    expect(await fails(() => b.push("p", 1, [["=", ["list", 2], 1]]))).toMatch(/^list: a row is found by its key/);
     for (const [ops, was] of [["x"], [Array(1001).fill(["=", ["text"], ""])], [[], [1]], [[], "x"], [[["=", ["text"], ""]], ["~"]], [[["?", ["text"], 1]]], [[["=", []]]], [["="]]] as any[]) expect(await fails(() => b.push("p", 1, ops, was)), J(ops)).not.toBeNull();
     expect(b.has("list.*")).toBe(true);
     expect([b.has("text.*"), b.has("nope.x"), b.has("text.x")]).toEqual([false, false, false]);

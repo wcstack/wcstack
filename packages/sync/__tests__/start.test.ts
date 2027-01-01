@@ -51,7 +51,7 @@ describe("足りないものがあると始まらない", () => {
     expect(await why({ state, stores: { items: { load, save } } }, access)).toMatch(/"items" needs find\(\)/);
   });
   it("数", async () => {
-    for (const bad of [{ recheck: 0 }, { recheck: Infinity }, { idle: -1 }, { most: 0 }, { recheck: "1s" }]) expect(await why(bad)).toMatch(/are numbers/);
+    for (const bad of [{ recheck: 0 }, { recheck: Infinity }, { idle: -1 }, { patience: 0 }, { patience: Infinity }, { most: 0 }, { recheck: "1s" }]) expect(await why(bad)).toMatch(/are numbers/);
     expect(await why({ access: { mode: "single", shape: ACCESS.shape, days: 0 } })).toMatch(/days is a number/);
     expect(await why({ access: { mode: "single", shape: ACCESS.shape, authenticate: () => null, days: 3 } })).toMatch(/not read with authenticate/);
   });

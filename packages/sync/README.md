@@ -139,7 +139,7 @@ With an `authenticate` of yours, each user has one instead, on all their devices
 
 ## `stores`
 
-The first argument is the value or the change, the last is the room (`null` with `room: false`). All may be async.
+The first argument is the value or the change, then comes the room (`null` with `room: false`). All may be async. Since 5.7 (not released yet) each gets an `AbortSignal` after the room: see [below](#a-store-that-does-not-answer).
 
 | The path is | Functions |
 |---|---|
@@ -157,6 +157,22 @@ A list with `$listKeys` has the order of its store: `load` decides it. A new row
 
 `save` gets several rows at once: write them in one transaction. wcstack makes no table and changes none.
 
+Since 5.7 (not released yet) every list of objects needs the name of its key's field in `$listKeys`, a list in a row too (`"items.*.parts": "id"`). Without it `createSync` does not start: a change could land in another row.
+
+### A store that does not answer
+
+The changes of a room are saved one after another, so one that is never answered (a dead connection, a lock) would stop the room. Since 5.7 (not released yet) a function of `stores` has `patience` seconds (30). After that:
+
+- **A save is refused** (`sync.error`: `not saved: no answer`), and the changes behind it go on. Nobody knows whether it was done, so the path is read again with `load`, and again if the save ends after all: the pages are sent what is there. Until it has been read, nothing more is saved there.
+- **A room that cannot be loaded** is not opened. The pages come again by themselves.
+- **The signal is aborted.** Hand it to your database, so that a save that was given up does not write later over a newer one:
+
+```js
+save: (value, room, signal) => fetch(`https://db.example/${room}/title`, { method: "PUT", body: JSON.stringify(value), signal }),
+```
+
+The user may send the change again, so the same value or row may reach `save` twice.
+
 ## The rest of `sync`
 
 | | |
@@ -169,7 +185,7 @@ A list with `$listKeys` has the order of its store: `load` decides it. A new row
 | `recheck()` | Looks at every connection now |
 | `end(ms = 8000)` | Takes nobody in any more, tells the pages to come again, and waits for what is being saved |
 
-Options besides those above: `recheck` (5,000 ms; since 5.6 the connections are looked at spread over that time, not all in one moment), `idle` (how many seconds a room nobody is in stays open: 30, or 1,800 with `mode: "single"`), `most` (rooms at once: no limit, or 10,000), `history` (changes kept for a page that comes back: 1,000).
+Options besides those above: `recheck` (5,000 ms; since 5.6 the connections are looked at spread over that time, not all in one moment), `patience` (how many seconds a function of `stores` may take: 30; since 5.7 (not released yet)), `idle` (how many seconds a room nobody is in stays open: 30, or 1,800 with `mode: "single"`), `most` (rooms at once: no limit, or 10,000), `history` (changes kept for a page that comes back: 1,000).
 
 For what is built on this package, `open(hub, room)` is called once for each room, when its stores have been read. It may `hub.bind` more to the hub, and gives a function that is called when the room is closed. `kept` names the shared paths that what it binds keeps.
 

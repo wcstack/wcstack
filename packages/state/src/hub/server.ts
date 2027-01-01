@@ -280,6 +280,9 @@ export class StateHub {
     });
     for (const p of [...this.rep.paths.fixed, ...this.rep.paths.partial.map((u) => u.path)])
       if (!this.boundary.has(p)) raiseError(`access.shape: "${p}" is shared and has no shape.`);
+    for (const p of this.boundary.keyless())
+      if (this.rep.paths.cover(p) !== "no")
+        raiseError(`$remote "${p}" needs $listKeys "${p}", the name of a field: a row is found by its key.`);
     this.judge = new Judge(access, this.rep.paths, (path, v) => this.boundary.guard(path, v, (p) => this.rep.paths.cover(p) !== "no"));
     this.drawn = copyState(definition) as any;
     hubs.set(this.engine, this);
