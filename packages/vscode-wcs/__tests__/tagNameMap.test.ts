@@ -9,7 +9,8 @@
  *  - every declared tag must be catalogued, except the tags of packages the catalog
  *    does not scan (state / router / devtools — they carry their own per-package test
  *    that compares the declaration with `config.tagNames`), and a tag the package's
- *    src/config.ts names but its committed dist does not define yet (see `unreleasedTag`).
+ *    src/config.ts names but its committed dist does not define yet (see `unreleasedTag`),
+ *    and the tags of a private package (see `isPrivate`).
  *
  * This job (wcs-validate) always runs, so a Shell change that forgets the map is
  * caught even when the package's own matrix job does not run.
@@ -49,6 +50,11 @@ function unreleasedTag(pkg: string, tag: string): boolean {
   return config !== null && config.includes(`"${tag}"`) && dist !== null && !dist.includes(tag);
 }
 
+/** A package that is not published (`@wcstack/a2ui`): the catalog leaves it out (emit-builtin-tags.mjs) until it is. */
+function isPrivate(pkg: string): boolean {
+  return JSON.parse(readFileSync(join(PACKAGES_DIR, pkg, "package.json"), "utf8")).private === true;
+}
+
 function declaredTagsByPackage(): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const dir of readdirSync(PACKAGES_DIR)) {
@@ -73,8 +79,9 @@ describe("HTMLElementTagNameMap ⇄ builtin tag catalog", () => {
     expect(missing).toEqual([]);
   });
 
-  it("宣言されたタグは全てカタログに載っている（state / router / devtools のタグと、リリース前のタグは除外）", () => {
+  it("宣言されたタグは全てカタログに載っている（state / router / devtools のタグと、リリース前のタグ、公開していないパッケージは除外）", () => {
     const unknown = [...declared]
+      .filter(([pkg]) => !isPrivate(pkg))
       .flatMap(([pkg, tags]) =>
         tags.filter((tag) => !catalogued.has(tag) && !OUTSIDE_CATALOG.has(tag) && !unreleasedTag(pkg, tag)))
       .sort();
