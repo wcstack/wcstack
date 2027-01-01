@@ -245,6 +245,41 @@ test.describe("会館のサイト（htmx 2 の上のアイランド）", () => {
     guard.consoleClean();
   });
 
+  // htmx は「進む」ごとにページを頼み、先の頼みを取り消さない。先の答えが後から着くと、URL は後のページのまま、中身は先のページに
+  // なった（上のテストが CI で 1 度だけ落ちた原因。2027-01-01）。先の答えを遅らせて、その順を必ず作る。
+  test("「進む」を続けて押したとき、先に頼んだページの答えが遅れて着いても、画面は URL のページのまま", async ({ page, guard }) => {
+    await page.goto(`${HALL}/events`);
+    await ready(page);
+    await page.locator("#filters summary").click();
+    await page.getByLabel("音楽").check();
+    await expect(page).toHaveURL(/cat=/);
+    await page.getByLabel("並び順").selectOption("title");
+    await expect(page).toHaveURL(/sort=title/);
+    const titles = await page.locator(".card-title").allInnerTexts();
+    await page.goBack();
+    await expect(page).not.toHaveURL(/sort=title/);
+    await expect(page.getByLabel("並び順")).toHaveValue("date");
+    await page.goBack();
+    await expect(page).not.toHaveURL(/cat=/);
+    await expect(page.getByLabel("音楽")).not.toBeChecked();
+
+    const overtaken = (url: string): boolean => /cat=/.test(url) && !/sort=title/.test(url);
+    await page.route((url) => overtaken(url.href), async (route) => {
+      await new Promise((done) => setTimeout(done, 1000));
+      await route.continue().catch(() => {});                 // （取り消された頼みは続けられない）
+    });
+    const settled = Promise.race(["requestfinished", "requestfailed"].map((e) => page.waitForEvent(e as "requestfinished", (r) => overtaken(r.url()))));
+    await page.goForward();
+    await page.goForward();
+    await expect(page).toHaveURL(/sort=title/);
+    await settled;
+    await expect(page.getByLabel("並び順")).toHaveValue("title");
+    await page.waitForTimeout(200);                           // 着いた答えが入れ替えるなら、入れ替え終わる
+    await expect(page.locator(".card-title")).toHaveText(titles);
+    await expect(page.getByLabel("並び順")).toHaveValue("title");
+    guard.consoleClean();
+  });
+
   // URL の語はそのまま page-seed に載る。サーバーが JSON の中の < を \u003c と書かなければ、語の中の </script> がデータ
   // ブロックを終わらせ、続きがページのスクリプトとして走り、切れた JSON でルートの $connectedCallback が失敗した。
   test("絞り込みの語に </script> があっても page-seed はそこで終わらない — 語は検索欄と seed に文字のまま入る", async ({ page, guard }) => {

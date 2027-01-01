@@ -54,6 +54,13 @@
     current = location.href;
   }, true);
   document.addEventListener("htmx:historyRestore", function () { current = location.href; });
+  // workaround: with no snapshot each Back / Forward asks the server for its page, and htmx lets an earlier one go on.
+  // Pressed twice, the page that was answered last stayed, under the other one's URL: only the last may answer.
+  var restoring = null;
+  document.addEventListener("htmx:historyCacheMiss", function (evt) {
+    if (restoring) restoring.abort();
+    restoring = evt.detail.xhr;
+  });
 
   // ---- Requests that fail (htmx does not swap an error response) -----------------------------------------------
   function errorBox(elt) {
