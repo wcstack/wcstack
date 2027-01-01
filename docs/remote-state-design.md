@@ -136,3 +136,40 @@ which hub they are let into.)
 `packages/state/__tests__/remote/`: each rule above, what a hostile client can send, random stores that are slow, refuse or are written from
 outside, and random pages with cut links, all of which must end equal to each other and to what is stored (`REMOTE_RUNS`, `REMOTE_SEED`).
 `bundle.test.ts` does one session between the two built files, whose shortened names differ.
+
+## 9. Lineage
+
+Nearly everything `$remote` is made of was there before. It is named here so that a reader can start from what they know, and so that
+answers others have found already can be used.
+
+| Lineage | What it already had | What differs in `$remote` |
+|---|---|---|
+| **[Bayou](https://www.scs.stanford.edu/nyu/02fa/sched/bayou.pdf)** (Xerox PARC, 1995) | Writes shown before they are committed; undone and done again in the order one server decides; a dependency check and a merge procedure with each write | Replicas do not sync with each other: one hub decides the order. `was` is the dependency check, and a page's `was` is looked at only when a change is sent again after a restart. No merge procedures |
+| **[Client-side prediction and server reconciliation](https://gabrielgambetta.com/client-side-prediction-server-reconciliation.html)** in games (Duke Nukem 3D, 1996, and others) | Input is shown at once and sent with a number; what is not confirmed is applied again on top of the server's state | The numbers and the applying again are the same. What is sent is the difference in the result, not the input (the intent), so one of two people's `count++` is lost |
+| **[Firebase Realtime Database](https://firebase.google.com/docs/database/security/core-syntax)** (2012) | One tree addressed by paths; rules per path with `$` wildcards; `data` before the write and `newData` after it; shown at once and [put back when refused](https://firebase.googleblog.com/2016/11/what-happens-to-database-listeners-when-security-rules-reject-an-update.html) | The rules are functions in the app's server, not settings of a database. The longest rule decides, where a grant higher up reaches everything below it in Firebase. A value is built again from `shape`, not checked. The store is the app's |
+| **[Meteor](https://guide.meteor.com/methods)** (2012) | The same method on both sides, simulated in the page and replaced by the server's result; `allow` / `deny` per collection | The same `state.js` is on both sides, but nothing is simulated: `$remoteCall` waits for its answer. Rules look at before and after, not at the operation |
+| **ShareJS, then [ShareDB](https://github.com/share/sharedb)** (2015) | Operations on paths of a JSON document, transformed against each other (OT); [adding to a number, inserting into and deleting from a string](https://github.com/ottypes/json0); subscribed queries | Nothing is transformed: of two writes of one value the later stays. A row is named by its key, not its position |
+| **[Figma](https://www.figma.com/blog/how-figmas-multiplayer-technology-works/)**, **[Liveblocks](https://liveblocks.io/docs/guides/how-conflict-resolution-works-in-liveblocks-sync)** | The server decides the order, and the later write stays, per property of an object | The same unit (a row's key and a field). Figma keeps the order as a position in each object; here it is sent as a list of keys. In a list saved row by row the store decides it |
+| **[Replicache](https://doc.replicache.dev/concepts/how-it-works)**, then **[Zero](https://zero.rocicorp.dev/docs/custom-mutators)** | The name and arguments of a mutation are sent and run again on the server; the last number of each client; unconfirmed mutations replayed | The number (`acked`) and the replay are the same. What is sent is the difference, not a name and arguments. Zero needs PostgreSQL; here only functions that read and write are asked for |
+| **[tldraw sync](https://tldraw.dev/reference/sync-core/TLSyncClient)** | One authority per room; push / pull / rebase | The nearest in shape. It syncs records of a drawing; here it is the paths a page's state names |
+| **[Vaadin's full-stack signals](https://vaadin.com/docs/latest/flow/ui-state/full-stack-signals)** (preview) | The state of the UI shared with the server and everyone; `incrementBy`, which loses no increment made at the same time | No signals are made for sharing: paths of the state that is there are named. There is no increment |
+| **[State in Cloudflare Agents](https://developers.cloudflare.com/agents/runtime/lifecycle/state/)** | Validate, save, send, in that order; an object on the server that holds the state | What is written is the path that changed, not the whole state. It runs inside the server an app already has |
+
+Only this combination was not found in what was looked at: **one language of paths runs through the bindings of the view, the derived
+values (getters), what is shared, who may change it, and the checks of lint and types.** Sharing does not change how the view is written, and the
+store is still functions that read and write the app's own database. Each part has a precedent.
+
+The precedents also bear on what is decided here, and on what is not decided yet:
+
+- **Giving a rule both before and after** (`state` and `after` of §2): `data` and `newData` of Firebase.
+- **Noticing that what a change was based on has changed.** Bayou made it a check with each write. `was`, looked at always for chosen
+  paths and not only after a restart, would be the same.
+- **Running a command in the page first** (§7): Meteor, Replicache and Zero do. All of them throw the page's result away and take the
+  server's. Meteor also sends a seed for random numbers, so that both sides make the same IDs.
+- **Named operations rather than permission for operations.** [Meteor's guide](https://guide.meteor.com/security) says to avoid
+  `allow` / `deny` and use methods, because it is hard to check every operator MongoDB has. A rule of `write` looks at the result, built
+  again from `shape`, and not at the operator, so that reason does not hold here. What changes several values correctly at once is
+  still easier to write as a command.
+
+All of it was read in public documents; none was run to compare. Yjs and Automerge (CRDTs), Phoenix LiveView, Colyseus, ElectricSQL
+and Convex were not looked at.

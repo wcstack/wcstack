@@ -3964,6 +3964,7 @@ export function useWcs(state, select) {
 
 `$remote` は、名前を挙げたパスだけを、サーバーにある同じ state と等しく保ちます。サーバーの state は、つながっている
 すべてのページが共有します。それ以外は、これまでどおりページだけのものです。両側で同じ `state.js` を使います。
+先行例（Firebase・Meteor・Replicache など）と異なる点は、[設計の文書](../../docs/remote-state-design.ja.md#9-系譜)にあります。
 
 ```js
 // state.js

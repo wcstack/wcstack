@@ -710,6 +710,33 @@ describe("遅い表", () => {
     expect(await fails(() => first)).toBeNull();
     expect(await fails(() => second)).toBe("failed");
   });
+  it("find がその場で例外を投げても、頼んだ人にだけ伝わり、後の仕事は続く", async () => {
+    const { h, push, s } = table(), c = new Rows(disk("a"));
+    h.bind(c, { rows: "items" });
+    await s.window("items", like(""));
+    c.find = () => { throw new Error("gone"); };
+    expect(await fails(() => s.window("items", like("a")))).toBe("failed");
+    expect(await push(["=", ["note"], "hi"])).toEqual({ ok: true });
+    expect(h.saving()).toBe(false);
+  });
+  it("数え直しも失敗したページには、行も件数も送らない", async () => {
+    const { c, push, sessions } = await slow(2);
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const turn = async (): Promise<void> => { for (let i = 0; i < 20; i++) await null; };
+      const saved = push(put("c"));
+      await turn();
+      const [first, second] = c.waits.splice(0);
+      first.fail();
+      second.answer();
+      await turn();
+      c.waits.splice(0)[0].fail();
+      expect(await saved).toEqual({ ok: true });
+      expect(sessions.map(({ got }: any) => got)).toEqual([[], []]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("I/O の Core をつなぐ（bind）", () => {
