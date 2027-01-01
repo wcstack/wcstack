@@ -37,6 +37,13 @@ The hub does one job at a time, in the order they came:
 So a change a database refuses is seen by the page that asked and by nobody else. The price is that one slow store makes the next
 change wait. A page does not wait: it shows its own change at once.
 
+What a page asks of a `windows` list is not a change, and since 5.7 it keeps nobody waiting: `find` is called beside the line, and only
+its answer stands in line. When a change of that list was made meanwhile, the answer may not have it and is thrown away: the question
+is asked again, and after three times in the line, so that it ends. After a change of the list, the hub asks again what the open pages
+ask, each different question once, before the change is answered: the page that asked sees its own row in its place. That wait is the
+number of different questions, eight at a time, times what one `find` takes. Eight is for each of the two kinds, so a slow search of a
+page does not hold up what follows a change. A store that answers at once (SQLite in the process) gains nothing by it.
+
 For a store that never answers, the hub waits without end: if it stopped, it could not know whether the change was saved. The time limit
 is where the store can be read again. `patience` of `@wcstack/sync` (since 5.7) refuses a save that took too long, takes what `load` gives
 as the truth, and writes nothing there before that. The room is not closed: what no store keeps (`unsaved`) and what the other stores

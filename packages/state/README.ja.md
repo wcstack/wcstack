@@ -4080,7 +4080,8 @@ server.on("upgrade", async (req, socket, head) => {
   あるだけです。`hub.loose(boundPaths)` で一覧できます。
   hub は `save` が終わるまで待ち、その間、全員の次の変更も待ちます。データベースの呼び出しには期限を付けてください。
 - **行を 1 つずつ保存することもできます。** `static tables = { rows: { find, get, save } }` と書きます。`windows` のリストには
-  これが必要です（[設計の文書](../../docs/remote-state-design.ja.md#5-保存先)）。
+  これが必要です（[設計の文書](../../docs/remote-state-design.ja.md#5-保存先)）。5.7（未リリース）から、`find` は、前の呼び出しに答える前に
+  また呼ばれることがあります。ページの問いで同時に 8 つまで、変更の後の読み直しで 8 つまでです。
 - サーバー自身のコードは、`hub.write((s) => …)` で書き（全部が成るか、全部が成らないか）、`hub.read((s) => …)` で読みます。
   hub が実行するメソッドの中では、`this.$remoteRows("rows")` で `windows` のリストの行を読み書きします。
 

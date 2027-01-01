@@ -599,6 +599,119 @@ describe("表（$remote.windows）", () => {
   });
 });
 
+describe("遅い表", () => {
+  /** 答えを 1 つずつ、試験が決めた時に返す表。 */
+  class Held extends Rows {
+    waits: { q: any; total: boolean; answer(): void; fail(): void }[] = [];
+    override find(q: any, total: boolean): any {
+      const r = super.find(q, total);
+      return new Promise((ok, no) => this.waits.push({ q, total, answer: () => ok(r), fail: () => no(new Error("gone")) }));
+    }
+    async all(): Promise<void> {
+      for (await nap(); this.waits.length; await nap()) for (const w of this.waits.splice(0)) w.answer();
+    }
+  }
+  const like = (text: string, more: any = {}): any => ({ where: { text: { contains: text } }, ...more });
+  const slow = async (pages: number, query = (i: number): any => like("", { offset: i })): Promise<any> => {
+    const t = table(), c = new Held(disk("a", "b"));
+    t.h.bind(c, { rows: "items" });
+    const sessions: any[] = [];
+    for (let i = 0; i < pages; i++) {
+      const s = t.h.session({ id: `u${i}` }), got: any[] = [];
+      s.addEventListener("wcs-state:patch", (e: any) => got.push(...(e.detail.win ?? [])));
+      s.open("p", null);
+      sessions.push({ s, got });
+      const asked = s.window("items", query(i));
+      await c.all();
+      await asked;
+      got.length = 0;
+    }
+    return { ...t, c, sessions };
+  };
+
+  it("だれかの遅い検索は、ほかの人の変更を待たせない。検索は 8 つまで同時に尋ね、待つ間に用の無くなったものは尋ねない", async () => {
+    const { h, c, push, sessions } = await slow(12);
+    const asked = sessions.map(({ s }: any, i: number) => s.window("items", like("a", { offset: i })));
+    await nap();
+    expect(c.waits.length).toBe(8);
+    expect(push(["=", ["note"], "hi"])).toEqual({ ok: true });
+    sessions[9].s.close();
+    const other = sessions[10].s.window("items", like("b"));
+    const offsets: number[] = [];
+    for (await nap(); c.waits.length; await nap()) for (const w of c.waits.splice(0)) { offsets.push(w.q.offset); w.answer(); }
+    await Promise.all([...asked, other]);
+    expect(offsets).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 11, 0]);
+    expect(sessions[10].got).toEqual([["=", ["items"], [{ id: "b", text: "b" }]], ["=", ["n"], 1]]);
+    expect(h.saving()).toBe(false);
+  });
+  it("変更の後の読み直しも 8 つまで同時に尋ねる。件数は、同じ条件に 1 度だけ数える", async () => {
+    const { c, push, sessions } = await slow(12);
+    const saved = push(put("c"));
+    await nap();
+    expect(c.waits.length).toBe(8);
+    const totals: boolean[] = [];
+    for (; c.waits.length; await nap()) for (const w of c.waits.splice(0)) { totals.push(w.total); w.answer(); }
+    expect(await saved).toEqual({ ok: true });
+    expect([totals.length, totals.filter(Boolean).length]).toEqual([12, 1]);
+    for (const [i, { got }] of sessions.entries()) expect(got.at(-1), `page ${i}`).toEqual(["=", ["n"], 3]);
+  });
+  it("件数を数えるはずの問いが失敗したら、次の問いが数える。失敗したページは、今の行のままで、後で読み直す", async () => {
+    const { c, push, sessions } = await slow(3);
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const turn = async (): Promise<void> => { for (let i = 0; i < 20; i++) await null; };
+      const saved = push(put("c"));
+      await turn();
+      expect(c.waits.map((w: any) => w.total)).toEqual([true, false, false]);
+      const [first, ...others] = c.waits.splice(0);
+      first.fail();
+      for (const w of others) w.answer();
+      await turn();
+      expect(c.waits.map((w: any) => [w.q.offset, w.total])).toEqual([[1, true], [2, false]]);
+      for (const w of c.waits.splice(0)) w.answer();
+      expect(await saved).toEqual({ ok: true });
+      expect(sessions.map(({ got }: any) => got.at(-1))).toEqual([undefined, ["=", ["n"], 3], ["=", ["n"], 3]]);
+      vi.advanceTimersByTime(1000);
+      await turn();
+      for (const w of c.waits.splice(0)) w.answer();
+      await turn();
+      expect(sessions[0].got.at(-1)).toEqual(["=", ["n"], 3]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("読んでいる間に表が変わったら、読み直す。変わり続けるなら、最後は列の中で読む", async () => {
+    const { c, push, sessions: [{ s, got }] } = await slow(1);
+    const asked = s.window("items", like("x"));
+    for (let i = 0; i < 3; i++) {
+      await nap();
+      // (the page's search was read before this change)
+      const [search] = c.waits.splice(0), saved = push(put(`x${i}`));
+      await c.all();
+      await saved;
+      search.answer();
+    }
+    await nap();
+    expect(got.filter((o: any) => o[1][0] === "items" && o[0] === "=")).toEqual([]);
+    // now nothing overtakes it
+    const late = push(put("x3"));
+    await nap();
+    expect(c.waits.length).toBe(1);
+    await c.all();
+    await Promise.all([asked, late]);
+    expect(ids(got.find((o: any) => o[1][0] === "items" && o[0] === "=")[2])).toBe("x0x1x2");
+    expect(got.at(-1)).toEqual(["=", ["n"], 4]);
+  });
+  it("答えられなかった検索は、頼んだ人に伝わる。もう別のことを尋ねていれば、何も言わない", async () => {
+    const { c, sessions: [{ s }] } = await slow(1);
+    const first = s.window("items", like("a")), second = s.window("items", like("b"));
+    await nap();
+    for (const w of c.waits.splice(0)) w.fail();
+    expect(await fails(() => first)).toBeNull();
+    expect(await fails(() => second)).toBe("failed");
+  });
+});
+
 describe("I/O の Core をつなぐ（bind）", () => {
   class Io extends EventTarget {
     static wcBindable = {
