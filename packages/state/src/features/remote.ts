@@ -4,7 +4,8 @@
  * (docs/remote-state-design.md). Not in the full entries (features/all.ts).
  *
  * - The page writes as it always does. What it wrote is shown at once and sent; refused, it is put back, with the reason in
- *   `status`. What others wrote is written into this page's state as its own code would.
+ *   `status`. What others wrote is written into this page's state as its own code would. With `guard`, a change there is refused
+ *   when somebody else wrote meanwhile, and `status` keeps what was refused.
  * - The connection is given by the page, `installRemote(connect)`: the client of @wc-bindable/remote, or any other that calls a
  *   Core's commands and hears its events. The add-on itself has no dependency.
  */
@@ -13,7 +14,7 @@ import { chain, first, hooks, known, requireFeature, type Feature } from "../hoo
 import { raiseError } from "../parser/raiseError";
 import { apply, clone, DECLARATION, marks, type Op } from "../remote/doc";
 export { DECLARATION } from "../remote/doc";
-import { Replica } from "../remote/replica";
+import { patternOf, Replica } from "../remote/replica";
 
 /** (called by the name in quotes: the build shortens the engine's own `invoke`) */
 export interface Link {
@@ -119,12 +120,19 @@ class Client {
     const path = this.decl["status"];
     if (path)
       this.rep.silently(() => {
+        const had = this.engine.target[path];
         this.engine.proxy[path] = {
           "state": state,
           "pending": this.pending.length,
-          "error": error === undefined ? (this.engine.target[path]?.["error"] ?? null) : error,
+          "error": error === undefined ? (had?.["error"] ?? null) : error,
           "user": this.user,
           "loading": this.loading > 0,
+          ...(this.decl["guard"] && { 
+            // (what the page has not taken away, and what came since: the last of each place)
+            "refused": [
+              ...new Map([...(had?.["refused"] ?? []), ...this.gone.splice(0)].map((x) => [JSON.stringify([x["path"], x["keys"]]), x])).values(),
+            ],
+          }),
         };
       });
   }
@@ -168,7 +176,7 @@ class Client {
         const done = this.pending.filter((e) => e.seq <= r["acked"]);
         for (const [n, why] of (r["refused"] as [number, string][] | undefined) ?? []) {
           const e = done.find((e) => e.seq === n);
-          if (e) this.missed = [why, places(e.ops)];
+          if (e) this.missed = [why, this.lost(e)];
         }
         const open = this.well([OPEN, ...places(done.flatMap((e) => e.ops))]);
         this.pending = this.pending.filter((e) => e.seq > r["acked"]);
@@ -223,11 +231,13 @@ class Client {
         const done = (error: string | null): void => {
           if (this.link !== link || !this.live) return;
           this.loading = Math.max(0, this.loading - 1);
-          if (error === null) this.status("live", this.well([w.list]));
-          else this.fail("live", error, [w.list]);
-          if (error === null) this.waits = 0;
+          if (error === null) {
+            this.waits = 0;
+            return this.status("live", this.well([w.list]));
+          }
+          this.fail("live", error, [w.list]);
           // (the server could not read them: this page has the rows of another question, so it asks once more, unless it asks for others by now)
-          else if (error === "failed" && w.last === j) {
+          if (error === "failed" && w.last === j) {
             setTimeout(
               () => {
                 if (this.link !== link || w.last !== j) return;
@@ -274,12 +284,12 @@ class Client {
   }
   private push(entry: Entry): void {
     const link = this.link!;
-    // (another server, or this one started anew, may have it: it is told what this was made on)
-    const again = entry.sent !== null && entry.sent !== this.run ? [entry.was] : [];
+    // (what this was made on; and whether another server, or this one before it started anew, may have it)
+    const on = [entry.was, entry.sent !== null && entry.sent !== this.run];
     entry.sent ??= this.run;
     // (the server would end the connection, and hear it again from the next one)
-    if (large(entry.ops, again)) return void Promise.resolve().then(() => this.refused(entry, "too large for one change"));
-    link["invoke"]("push", this.id, entry.seq, entry.ops, ...again).then(
+    if (large(entry.ops, on)) return void Promise.resolve().then(() => this.refused(entry, "too large for one change"));
+    link["invoke"]("push", this.id, entry.seq, entry.ops, ...on).then(
       (r) => {
         if (this.link !== link) return;
         // answered before, on a link that was cut: whether it was saved shows when it is asked for what is agreed
@@ -292,13 +302,24 @@ class Client {
       },
     );
   }
+  /** What was refused, for `status`. */
+  private gone: any[] = [];
+  /** What a refused change wrote, for the page to show. One that waited for its answer was made on what that one was made on. */
+  private lost(e: Entry): string[] {
+    for (const o of e.ops)
+      if (o[0] === "=")
+        this.gone.push({ "path": patternOf(o[1]), "keys": o[1].filter(Array.isArray).map((s: any) => s[1]), "value": o[2] });
+    for (const p of this.pending) if (over(e.ops, p.ops)) p.was = e.was;
+    return places(e.ops);
+  }
   /** This page goes back to what is agreed, with its other changes kept. */
   private refused(entry: Entry, why: string): void {
     if (!this.pending.includes(entry)) return;
     this.pending = this.pending.filter((e) => e !== entry);
+    const about = this.lost(entry);
     this.rep.show(this.view(), entry.ops);
     this.next();
-    this.fail(this.live ? "live" : "offline", why, places(entry.ops));
+    this.fail(this.live ? "live" : "offline", why, about);
   }
   private patch(p: any): void {
     // (somebody changed what this person may do: `open` has it, too)

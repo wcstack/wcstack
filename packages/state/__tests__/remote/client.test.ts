@@ -15,8 +15,8 @@ const access: any = {
   shape: (t: any) => ({ items: t.list({ id: t.text(20), text: t.text(40) }, 99), note: t.text(2_000_000) }), write: ["items", "note"],
   commands: { say: { allow: ({ user }: any) => user.id !== "mute" || "you may not speak", args: (t: any) => [t.text(20)], returns: (t: any) => t.text(20), run: (s: any, { args }: any) => { s.note = args[0]; return `${args[0]}!`; } } },
 };
-const serve = (d: Map<any, any>, no?: (put: any[]) => unknown): any => {
-  const h: any = createStateHub(definition(), { access }), c = new Rows(d, no);
+const serve = (d: Map<any, any>, no?: (put: any[]) => unknown, def = definition()): any => {
+  const h: any = createStateHub(def, { access }), c = new Rows(d, no);
   h.bind(c, { rows: "items" });
   return Object.assign(h, { c });
 };
@@ -619,5 +619,183 @@ describe("接続の渡し方", () => {
     send(5, ["~", ["l"], "id", [], []]);
     send(6, ["=", ["rows"], null]);
     expect([p.s.l, p.s.rows[1].by.name]).toEqual([null, "c"]);
+  });
+});
+
+describe("同時の編集に気づく（guard）", () => {
+  const def = (more: any = {}): any => ({ ...definition(), $remote: { url: "/x", paths: ["items", "note"], guard: ["note", "items.*.text"], status: "sync", ...more } });
+  const two = async (d = disk("a", "b"), no?: any): Promise<any[]> => {
+    wire.hub = serve(d, no, def());
+    const p = page(def()), q = page(def());
+    await live(p, q);
+    return [p, q];
+  };
+  const note = (): string => wire.hub.read((s: any) => s.note);
+
+  it("相手の書いたものを見ずに書いた変更は断られ、書いたものは status の refused に残る。相手の版の上に書き直せる", async () => {
+    const [p, q] = await two();
+    expect(p.s.sync.refused).toEqual([]);
+    wire.lag = () => 5;
+    p.s.note = "p's";
+    p.drain();
+    q.s.note = "q's";
+    q.drain();
+    expect(await until(() => q.s.sync.error)).toBe(true);
+    await live(p, q);
+    expect([note(), p.s.note, q.s.note]).toEqual(["p's", "p's", "p's"]);
+    expect(q.s.sync).toMatchObject({ error: "changed by somebody else meanwhile: note", refused: [{ path: "note", keys: [], value: "q's" }] });
+    expect(p.s.sync).toMatchObject({ error: null, refused: [] });
+    // saved this time; what was refused stays until the page takes it away
+    q.s.note = `${q.s.note} and q's`;
+    expect(await until(() => p.s.note === "p's and q's")).toBe(true);
+    await live(q);
+    expect(q.s.sync).toMatchObject({ error: null, refused: [{ value: "q's" }] });
+    q.s["sync.refused"] = null;
+    q.s["items.1.text"] = "more";
+    q.drain();
+    await live(q);
+    expect(q.s.sync.refused).toEqual([]);
+  });
+
+  it("行の項目は、鍵で分かる。guard に無い所は後のものが残り、リストの変更も断られない", async () => {
+    wire.hub = serve(disk("a", "b"), undefined, def({ guard: ["items.*.text"] }));
+    const p = page(def({ guard: ["items.*.text"] })), q = page(def({ guard: ["items.*.text"] }));
+    await live(p, q);
+    wire.lag = () => 5;
+    p.s["items.0.text"] = "p's";
+    p.s.note = "p's";
+    p.s.items = p.s.items.concat({ id: "c", text: "c" });
+    p.drain();
+    q.s["items.0.text"] = "q's";
+    q.drain();
+    q.s.note = "q's";
+    q.drain();
+    q.s.items = q.s.items.concat({ id: "d", text: "d" });
+    q.drain();
+    await until(() => q.s.sync.error);
+    await live(p, q);
+    expect(q.s.sync.refused).toEqual([{ path: "items.*.text", keys: ["a"], value: "q's" }]);
+    expect([note(), q.s["items.0.text"], ids(p.s.items)]).toEqual(["q's", "p's", ids(q.s.items)]);
+    expect(p.s.items.length).toBe(4);
+  });
+
+  it("続けて打った文字は、自分の前の変更では断られない。前のものが断られたら、後のものも断られて、後のものが残る", async () => {
+    const [p, q] = await two();
+    wire.lag = () => 5;
+    for (const t of ["1", "12", "123"]) {
+      p.s.note = t;
+      p.drain();
+    }
+    await live(p, q);
+    await until(() => q.s.note === "123");
+    expect([note(), p.s.sync.error, p.s.sync.refused]).toEqual(["123", null, []]);
+    p.s.note = "p's";
+    p.drain();
+    for (const t of ["q", "q'", "q's"]) {
+      q.s.note = t;
+      q.drain();
+    }
+    await until(() => q.s.sync.error && q.s.sync.pending === 0);
+    await live(p, q);
+    expect([note(), q.s.note, q.s.sync.refused]).toEqual(["p's", "p's", [{ path: "note", keys: [], value: "q's" }]]);
+  });
+
+  it("規則が前の変更を断っても、その後に直したものは、他人が書いていなければ通る", async () => {
+    const h = createStateHub(def(), { access: { ...access, write: { note: ({ value }: any) => value.length < 5 || "too long", items: true } } });
+    wire.hub = h;
+    const p = page(def());
+    await live(p);
+    wire.lag = () => 5;
+    p.s.note = "12345";
+    p.drain();
+    p.s.note = "1234";
+    p.drain();
+    await until(() => note() === "1234");
+    await live(p);
+    expect([p.s.note, p.s.sync.error, p.s.sync.refused]).toEqual(["1234", null, [{ path: "note", keys: [], value: "12345" }]]);
+  });
+
+  it("切れている間に他人が書いていたら断られ、答えが失われて断られていたものも、残る", async () => {
+    const [p, q] = await two();
+    wire.links[1].cut();
+    await until(() => q.s.sync.state === "offline");
+    q.s.note = "q's";
+    q.drain();
+    p.s.note = "p's";
+    expect(await until(() => q.s.sync.refused.length)).toBe(true);
+    await live(p, q);
+    expect([note(), q.s.sync.refused[0].value]).toEqual(["p's", "q's"]);
+  });
+
+  it("断られた答えが、接続と一緒に失われても、つなぎ直した時に残る", async () => {
+    const [p, q] = await two();
+    const answer = StateSession.prototype.push;
+    let lose = true;
+    vi.spyOn(StateSession.prototype, "push").mockImplementation(async function (this: any, ...a: any[]) {
+      const r: any = await (answer as any).apply(this, a);
+      if (!r.ok && lose) {
+        lose = false;
+        wire.links[1].cut();
+      }
+      return r;
+    });
+    try {
+      wire.lag = () => 5;
+      p.s.note = "p's";
+      p.drain();
+      q.s.note = "q's";
+      q.drain();
+      await until(() => wire.links.length === 3);
+      await live(p, q);
+      expect([note(), q.s.note, q.s.sync.error]).toEqual(["p's", "p's", "changed by somebody else meanwhile: note"]);
+      expect(q.s.sync.refused).toEqual([{ path: "note", keys: [], value: "q's" }]);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("値を持つオブジェクトごと書いても、気づく", async () => {
+    const d = (): any => ({ $remote: { paths: ["user"], guard: ["user.bio"], status: "sync" }, user: { bio: "", name: "" }, sync: null });
+    const h: any = (wire.hub = createStateHub(d(), { access: { shape: (t) => ({ user: { bio: t.text(99), name: t.text(99) } }), write: ["user"] } }));
+    const p = page(d()), q = page(d());
+    await live(p, q);
+    wire.lag = () => 5;
+    p.s["user.bio"] = "p's";
+    p.drain();
+    q.s.user = { bio: "q's", name: "Q" };
+    q.drain();
+    await until(() => q.s.sync.error);
+    await live(p, q);
+    expect(h.read((s: any) => s.user)).toEqual({ bio: "p's", name: "" });
+    expect(q.s.sync.refused.map((r: any) => [r.path, r.value])).toEqual([["user", { bio: "q's", name: "Q" }]]);
+  });
+
+  it("README の例: 自分の版か相手の版を選べる", async () => {
+    const more = {
+      get lost(): any { return (this as any).sync?.refused?.find((r: any) => r.path === "note"); },
+      useMine(this: any) { this.note = this.lost.value; this["sync.refused"] = []; },
+    };
+    const d = (): any => Object.defineProperties(def(), Object.getOwnPropertyDescriptors(more));
+    wire.hub = serve(disk("a"), undefined, d());
+    const p = page(d()), q = page(d());
+    await live(p, q);
+    expect(q.s.lost).toBeUndefined();
+    wire.lag = () => 5;
+    p.s.note = "p's";
+    p.drain();
+    q.s.note = "q's";
+    q.drain();
+    await until(() => q.s.lost);
+    await live(p, q);
+    expect([q.s.note, q.s.lost.value]).toEqual(["p's", "q's"]);
+    q.s.useMine();
+    q.drain();
+    expect(await until(() => p.s.note === "q's")).toBe(true);
+    await live(q);
+    expect([q.s.lost, q.s.sync.error]).toEqual([undefined, null]);
+  });
+
+  it("共有しないパスや、status の無い guard では始まらない", () => {
+    for (const more of [{ guard: ["sync"] }, { status: undefined }]) expect(() => createStateHub(def(more), { access })).toThrow("$remote.guard");
   });
 });

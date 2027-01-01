@@ -4004,6 +4004,7 @@ back, with the reason in `sync.error`; what others wrote arrives as if the page 
 | `paths` | What is shared. `"items"`: the value and everything under it. `"!items.*.editing"`: left out, each side has its own. `"rows.*.done"`: only that field of the rows both sides have; the list is loaded by the page. A path with `*` needs `$listKeys`. So does, since 5.7 (not released yet), every list of objects: the name of the key's field, not a function. A getter cannot be shared: share what it computes from |
 | `windows` | Large lists: `{ rows: { query: "ask", total: "count" } }`. The page has only the rows that the value at `ask` names, `{ where, order, offset, limit }`, and `count` is how many there are |
 | `commands` | The methods pages may ask the server to run: `await this.$remoteCall("clear", …)` |
+| `guard` | Since 5.7 (not released yet). Paths where a change is refused when somebody else wrote there after this page last read it: see [below](#two-people-edit-one-text-guard). Needs `status` |
 | `status` | Where `{ state, pending, error, user, loading }` is written. `state` is `connecting`, `live`, `offline`, `signed-out`, `refused` or `user-changed` (somebody else signed in: the page sends nothing of the first one's and stays disconnected, so ask for a reload). After the last three it does not connect again |
 | `url` | Passed to your connection |
 
@@ -4160,6 +4161,40 @@ bootstrapState();
   `session.renew(user)` gives a session new claims, and `hub.disconnect((user) => …)` ends sessions.
 - One hub is one shared state: make one per room, document or person. It runs in one process.
 - A server's `$watch`, `$stream` and lifecycle callbacks do not run, as in [`/headless`](#computing-without-a-page-wcstackstateheadless).
+
+### Two people edit one text (`guard`)
+
+Since 5.7 (not released yet). When two people write one value at the same time, the later one stays, and nobody is told. Name the paths
+where that must not happen in `guard`:
+
+```js
+export default {
+  $remote: { url: "/sync", paths: ["notes", "items"], guard: ["notes", "items.*.text"], status: "sync" },
+  $listKeys: { items: "id" },
+  notes: "", items: [], sync: null,
+  get lost() { return this.sync?.refused?.find((r) => r.path === "notes"); },
+  useMine() { this.notes = this.lost.value; this["sync.refused"] = []; },
+  useTheirs() { this["sync.refused"] = []; },
+};
+```
+
+```html
+<textarea data-wcs="value: notes"></textarea>
+<template data-wcs="if: lost">
+  <p>Somebody else changed the notes. Yours was:</p>
+  <pre data-wcs="textContent: lost.value"></pre>
+  <button data-wcs="onclick: useMine">Use mine</button>
+  <button data-wcs="onclick: useTheirs">Keep theirs</button>
+</template>
+```
+
+- The change made on a value that is not there any more is refused: the page shows the other one's, and `sync.error` says
+  `changed by somebody else meanwhile: notes`. Typing on does not refuse a page's own changes.
+- **With `guard`, `sync.refused` has every value the server refused**, at any path and for any reason: a list of
+  `{ path, keys, value }`, the last of each place. `path` is as in `$remote` (`"items.*.text"`), `keys` are the keys of its rows
+  (`["a1"]`). It stays until the page takes it away, also when a later change is saved.
+- Adding, removing and moving rows is not refused. What is typed into a row somebody else removed goes with the row.
+- Without `guard` nothing changes: the later one stays. That is right for a checkbox, and `count++` of two people is still one.
 
 ## TypeScript Support
 

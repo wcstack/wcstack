@@ -237,6 +237,7 @@ Behind a proxy that ends TLS nothing changes: `origins` are the addresses that t
 
 - **Several processes.** A room lives in one. With more than one, send all of a room to the same one. It has not been tried on Cloudflare Workers.
 - **Add up what two people do at once.** `this.count++` sends the result, so one of two is lost. A method in `commands`, called with `$remoteCall`, runs on the server.
+- **Mix two edits of one text.** The later one stays. Since 5.7 (not released yet) `$remote.guard` refuses it instead for the paths you name, and keeps what was refused for the page to show ([how](https://github.com/wcstack/wcstack/blob/main/packages/state/README.md#two-people-edit-one-text-guard)).
 - **Keep a change over a reload.** What is written while the page is offline is in its memory only (`sync.pending` says how many).
 - **Limit how often a page sends.** One change of a page is at most 1 MiB, and changes are done one after another; a limit on their number belongs in your server.
 - **Find a peer that vanished without a word.** Its room stays open until TCP or `authenticate` says otherwise. Ping from your server (`ws.ping()`, `idleTimeout` in Bun and Deno).

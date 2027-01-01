@@ -310,7 +310,7 @@ export class Received {
 }
 const make = <K extends object>(what: K): Received & Readonly<K> => Object.freeze(Object.assign(new (Received as any)(PASS), what));
 export type Open = Received & { readonly page: string; readonly at: [string, number] | null };
-export type Push = Received & { readonly page: string; readonly seq: number; readonly ops: Built[]; readonly was: string[] | null };
+export type Push = Received & { readonly page: string; readonly seq: number; readonly ops: Built[]; readonly was: string[] | null; readonly again: boolean };
 export type Look = Received & { readonly list: string; readonly query: Query };
 export type Call = Received & { readonly name: string; readonly args: unknown[] };
 
@@ -390,7 +390,7 @@ export class Boundary {
     return make({ page: p, at: [PAGE.take(at[0], "run") as string, t.integer(0).take(at[1], "rev") as number] as [string, number] });
   }
   /** `was`: with what is sent again to a server that may have it already: what it was made on (doc.ts `marks`). */
-  push(page: unknown, seq: unknown, ops: unknown, was?: unknown): Push {
+  push(page: unknown, seq: unknown, ops: unknown, was?: unknown, again?: unknown): Push {
     if (!Array.isArray(ops) || ops.length > MAX_OPS) return no("ops", "malformed");
     if (was !== undefined && (!Array.isArray(was) || was.length !== ops.length)) return no("was", "malformed");
     const built = ops.map((o) => this.op(o)),
@@ -408,6 +408,7 @@ export class Boundary {
       seq: SEQ.take(seq, "seq") as number,
       ops: built,
       was: was === undefined ? null : (was as unknown[]).map((m) => MARK.take(m, "was") as string),
+      again: again !== false,
     });
   }
   call(name: unknown, args: unknown): Call {

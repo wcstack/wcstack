@@ -67,13 +67,24 @@ without one. The boundary refuses a path that is written by position.
 | From the page | Answer |
 |---|---|
 | `open(page, at)` | `{ run, rev, acked, refused, user }` with `state` (all of it) or `patches` (those after `at`, when the hub still has them) |
-| `push(page, seq, ops, was)` | `{ ok: true }` or `{ ok: false, reason }` |
+| `push(page, seq, ops, was, again)` | `{ ok: true }` or `{ ok: false, reason }` |
 | `call(name, args)` | What the command returned, through its `returns` shape; nothing without one |
 | `window(list, query)` | The rows come as an event, for this session only |
 
 `run` names one life of the hub. A page numbers its changes, and the hub remembers the last number of each page, so a change that is sent
 again after a cut is done once. After a restart nobody remembers: then `was` (marks of what the change was made on) decides, and a
 change whose ground is as it was is done, another is refused.
+
+`was` also finds edits made at the same time. Of two people who write one value the later one stays, and neither is told: right for a
+checkbox, wrong for a page of notes. For the paths of `$remote.guard` (since 5.7) the hub compares `was` the first time too, and
+refuses a change made on a value that is not there any more (`again` tells the two apart). A value that holds such a path is compared
+whole. Changes of a list (`~`) are not: rows are added and removed by key, and do not write over each other. What a
+page types while its last write is not answered is made on that write; if that one is refused, on what that one was made on. So a page
+is not refused for its own writes, and somebody else's is not missed.
+
+Refusing alone would only move the loss to the other person, so with `guard` the page keeps what was refused, for whatever reason and
+at whatever path, in `status.refused`, until it takes it away. The guard is a help for the person who writes, not a limit on what a page
+may do: that is `access.write`. What is typed into a row somebody else removed is lost with the row.
 
 ## 4. The boundary
 
@@ -124,7 +135,7 @@ which hub they are let into.)
 - Several processes on one hub. Stores that hear of each other's writes can keep hubs of several processes equal; nothing here does that.
 - One transaction over two stores. The first is taken back when the second refuses, but a crash between the two leaves both as they are.
 - `$watch`, `$stream`, volumes and lifecycle callbacks on the server.
-- Merging two edits of one text: the later one wins, and a field is the unit.
+- Merging two edits of one text: the later one wins, and a field is the unit. `guard` (§3) refuses, and does not merge.
 - Adding up two edits of one number. A change is the difference it made, not what was meant: `count++` of two people at once is one. A command (`$remoteCall`) is what
   was meant, and it is not shown before the server has done it. Both at once — the page runs the method first, sends its name and arguments, and
   the server runs it again on what is there — is possible, because both sides have the same `state.js`. It is an idea for later, not decided: a method would have to give the same result for the same input,
@@ -144,7 +155,7 @@ answers others have found already can be used.
 
 | Lineage | What it already had | What differs in `$remote` |
 |---|---|---|
-| **[Bayou](https://www.scs.stanford.edu/nyu/02fa/sched/bayou.pdf)** (Xerox PARC, 1995) | Writes shown before they are committed; undone and done again in the order one server decides; a dependency check and a merge procedure with each write | Replicas do not sync with each other: one hub decides the order. `was` is the dependency check, and a page's `was` is looked at only when a change is sent again after a restart. No merge procedures |
+| **[Bayou](https://www.scs.stanford.edu/nyu/02fa/sched/bayou.pdf)** (Xerox PARC, 1995) | Writes shown before they are committed; undone and done again in the order one server decides; a dependency check and a merge procedure with each write | Replicas do not sync with each other: one hub decides the order. `was` is the dependency check, looked at for the paths of `guard`, and when a change is sent again after a restart. No merge procedures |
 | **[Client-side prediction and server reconciliation](https://gabrielgambetta.com/client-side-prediction-server-reconciliation.html)** in games (Duke Nukem 3D, 1996, and others) | Input is shown at once and sent with a number; what is not confirmed is applied again on top of the server's state | The numbers and the applying again are the same. What is sent is the difference in the result, not the input (the intent), so one of two people's `count++` is lost |
 | **[Firebase Realtime Database](https://firebase.google.com/docs/database/security/core-syntax)** (2012) | One tree addressed by paths; rules per path with `$` wildcards; `data` before the write and `newData` after it; shown at once and [put back when refused](https://firebase.googleblog.com/2016/11/what-happens-to-database-listeners-when-security-rules-reject-an-update.html) | The rules are functions in the app's server, not settings of a database. The longest rule decides, where a grant higher up reaches everything below it in Firebase. A value is built again from `shape`, not checked. The store is the app's |
 | **[Meteor](https://guide.meteor.com/methods)** (2012) | The same method on both sides, simulated in the page and replaced by the server's result; `allow` / `deny` per collection | The same `state.js` is on both sides, but nothing is simulated: `$remoteCall` waits for its answer. Rules look at before and after, not at the operation |
@@ -162,8 +173,8 @@ store is still functions that read and write the app's own database. Each part h
 The precedents also bear on what is decided here, and on what is not decided yet:
 
 - **Giving a rule both before and after** (`state` and `after` of §2): `data` and `newData` of Firebase.
-- **Noticing that what a change was based on has changed.** Bayou made it a check with each write. `was`, looked at always for chosen
-  paths and not only after a restart, would be the same.
+- **Noticing that what a change was based on has changed** (`guard` of §3). Bayou made it a check with each write, and a merge procedure
+  for when it fails. Here the person decides, from `status.refused`.
 - **Running a command in the page first** (§7): Meteor, Replicache and Zero do. All of them throw the page's result away and take the
   server's. Meteor also sends a seed for random numbers, so that both sides make the same IDs.
 - **Named operations rather than permission for operations.** [Meteor's guide](https://guide.meteor.com/security) says to avoid
