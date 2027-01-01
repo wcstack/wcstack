@@ -20,8 +20,21 @@ const no = (path: string, why: string): never => {
 };
 const NOTHING = Symbol("nothing");
 
+declare const IS: unique symbol;
+type Flat<T> = { [K in keyof T]: T[K] };
+/** What a type of `t`, or an object of them, says of a value. What is `t.maybe` may be missing. */
+type Of<X> =
+  X extends Type<infer V> ? V : X extends object ? Flat<{ -readonly [K in keyof X as null extends Of<X[K]> ? never : K]: Of<X[K]> } & { -readonly [K in keyof X as null extends Of<X[K]> ? K : never]?: Of<X[K]> }> : never;
+type Joined<U> = (U extends unknown ? (u: U) => void : never) extends (all: infer I) => void ? I : never;
+/** `"user.name": X` is `{ user: { name: X } }`. */
+type At<P, V> = P extends `${infer K}.${infer Rest}` ? { [_ in K]: At<Rest, V> } : { [_ in P & string]: V };
+/** The types of the shared paths, read from `access.shape`: `Data<typeof access.shape>`. Nothing of it exists when the program runs. */
+export type Data<S extends (types: any) => object> = Flat<Joined<{ [P in keyof ReturnType<S>]: At<P, Of<ReturnType<S>[P]>> }[keyof ReturnType<S>]>>;
+
 /** One kind of value. `take`: what came in, built anew, or a Refusal. `give`: what may go out of the server's own value. */
-abstract class Type {
+abstract class Type<V = unknown> {
+  /** For the compiler only: what a value of this type is (`Data`). */
+  declare readonly [IS]?: V;
   readonly nullable: boolean = false;
   abstract take(v: unknown, path: string): unknown;
   abstract give(v: unknown, path: string, lost: (path: string) => void): unknown;
@@ -33,7 +46,7 @@ abstract class Type {
     return this;
   }
 }
-class Scalar extends Type {
+class Scalar<V = unknown> extends Type<V> {
   constructor(
     private readonly what: string,
     private readonly is: (v: unknown) => boolean,
@@ -247,28 +260,28 @@ const clean = (v: string): boolean => !v.includes("\0") && v.isWellFormed();
 
 /** The whole language of shapes. A limit is part of a type: there is no text or list without one. */
 export const t = Object.freeze({
-  "text": (max = 1000): Type => new Scalar(`a text of ${max} at most`, text, (v) => v.length <= max && clean(v)),
-  "number": (min = -Infinity, max = Infinity): Type => new Scalar(`a number from ${min} to ${max}`, number, (v) => v >= min && v <= max),
-  "integer": (min = Number.MIN_SAFE_INTEGER, max = Number.MAX_SAFE_INTEGER): Type =>
+  "text": (max = 1000): Type<string> => new Scalar(`a text of ${max} at most`, text, (v) => v.length <= max && clean(v)),
+  "number": (min = -Infinity, max = Infinity): Type<number> => new Scalar(`a number from ${min} to ${max}`, number, (v) => v >= min && v <= max),
+  "integer": (min = Number.MIN_SAFE_INTEGER, max = Number.MAX_SAFE_INTEGER): Type<number> =>
     new Scalar(`an integer from ${min} to ${max}`, Number.isSafeInteger, (v) => v >= min && v <= max),
   /** A row's key: a text or a whole number. */
-  "id": (max = 64): Type =>
+  "id": (max = 64): Type<string | number> =>
     new Scalar(
       `an id of ${max} at most`,
       (v) => text(v) || Number.isSafeInteger(v),
       (v) => !text(v) || (v.length <= max && clean(v)),
     ),
-  "flag": (): Type => new Scalar("true or false", (v) => typeof v === "boolean"),
-  "oneOf": (...values: (string | number)[]): Type => {
+  "flag": (): Type<boolean> => new Scalar("true or false", (v) => typeof v === "boolean"),
+  "oneOf": <const V extends (string | number)[]>(...values: V): Type<V[number]> => {
     const all = new Set<unknown>(values);
     return new Scalar(`one of ${values.join(", ")}`, (v) => all.has(v));
   },
   /** null, or no such field. */
-  "maybe": (of: unknown): Type => new Maybe(type(of)),
-  "list": (of: unknown, max = 1000): Type => new List(type(of), max),
-  "fields": (of: Record<string, unknown>): Type => new Fields(of),
+  "maybe": <X>(of: X): Type<Of<X> | null> => new Maybe(type(of)) as Type<any>,
+  "list": <X>(of: X, max = 1000): Type<Of<X>[]> => new List(type(of), max) as Type<any>,
+  "fields": <X extends Record<string, unknown>>(of: X): Type<Of<X>> => new Fields(of) as Type<any>,
   /** The rows of a `$remote.windows` list, and what a page may ask of them: nothing is found or sorted by what is not named here. */
-  "table": (of: Record<string, unknown>, options: TableOptions = {}): Type => new Table(new Fields(of), options),
+  "table": <X extends Record<string, unknown>>(of: X, options: TableOptions = {}): Type<Of<X>[]> => new Table(new Fields(of), options) as Type<any>,
 });
 /** For another way in than a page (a webhook's body): what `of` declares, built from a JSON text. Throws at anything else. */
 export function receiver(of: (types: typeof t) => unknown): (body: string) => unknown {

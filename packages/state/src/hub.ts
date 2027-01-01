@@ -11,5 +11,5 @@
 export { createStateHub, NotSaved } from "./hub/server";
 export type { HubOptions, RowChanges, StateHub, StateSession } from "./hub/server";
 export { receiver, Refusal } from "./hub/boundary";
-export type { How, Query, Shape } from "./hub/boundary";
+export type { Data, How, Query, Shape } from "./hub/boundary";
 export type { Access, Asked, Command, Rule } from "./hub/access";

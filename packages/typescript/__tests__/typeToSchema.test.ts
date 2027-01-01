@@ -135,6 +135,20 @@ export default {
     expect(schema.properties!.big).toEqual({});
   });
 
+  it("ライブラリのマップ型でも、利用者が書いた項目から作られた型は中身を書き出す", () => {
+    tmp.write("node_modules/shapes/package.json", '{ "name": "shapes", "types": "index.d.ts" }');
+    tmp.write(
+      "node_modules/shapes/index.d.ts",
+      "export interface Of<V> { readonly v?: V }\nexport type Data<S> = { [K in keyof S]: S[K] extends Of<infer V> ? V : never };\nexport declare const text: Of<string>;\nexport interface Own { a: string }\nexport type Copy = { [K in keyof Own]: Own[K] };",
+    );
+    const { schema } = schemaOf(`
+import { text, type Copy, type Data } from "shapes";
+const row = { title: text };
+export default { rows: [] as Data<typeof row>[], copy: null! as Copy };`);
+    expect(schema.properties!.rows).toEqual({ type: "array", items: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } });
+    expect(schema.properties!.copy).toEqual({});
+  });
+
   it("深さ上限（既定 5 = 検証側 MAX_OBJECT_NEST_DEPTH）で素の {} に打ち切る。--max-depth で変えられる", () => {
     const src = `export default { a: { b: { c: { d: { e: { f: { g: 1 } } } } } } };`;
     const { schema } = schemaOf(src);
