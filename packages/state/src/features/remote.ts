@@ -59,7 +59,7 @@ class Client {
   private run: string | null = null;
   private seq = 0;
   private pending: Entry[] = [];
-  /** Why one was refused whose answer was lost with the link. */
+  /** The `error` a failed connection took the place of: it is there again once the page is connected. */
   private missed: [why: string, about: string[]] | null = null;
   private retry = 0;
   private timer: any;
@@ -76,13 +76,14 @@ class Client {
     private readonly decl: any,
   ) {
     // a window: the rows of a table on the server that the state at `query` names
-    this.windows = Object.entries(decl["windows"] ?? {}).map(([list, w]: [string, any]) => ({ list, query: w["query"], last: null }));
+    const windows: [string, any][] = Object.entries(decl["windows"] ?? {});
+    this.windows = windows.map(([list, w]) => ({ list, query: w["query"], last: null }));
     this.rep = new Replica(
       engine,
       engine.target,
       [
         ...(decl["paths"] ?? []),
-        ...Object.entries(decl["windows"] ?? {}).flatMap(([l, w]: [string, any]) => (w["total"] ? [l, w["total"]] : [l])),
+        ...windows.flatMap(([l, w]) => (w["total"] ? [l, w["total"]] : [l])),
       ],
       false,
     );
@@ -178,9 +179,12 @@ class Client {
         this.run = r["run"];
         this.rev = r["rev"];
         const done = this.pending.filter((e) => e.seq <= r["acked"]);
+        if (this.missed) this.fail(...this.missed);
+        this.missed = null;
+        this.well([OPEN, ...places(done.flatMap((e) => e.ops))]);
         for (const [n, why] of (r["refused"] as [number, string][] | undefined) ?? []) {
           const e = done.find((e) => e.seq === n);
-          if (e) this.missed = [why, this.lost(e)];
+          if (e) this.fail(why, this.lost(e));
         }
         this.pending = this.pending.filter((e) => e.seq > r["acked"]);
         // (it does not know this page any more, so it may have what was sent: `push` says what it was made on)
@@ -204,12 +208,13 @@ class Client {
         this.loading = 0;
         this.look();
         for (const e of this.pending) this.push(e);
-        if (this.missed) this.fail(...this.missed);
-        else this.well([OPEN, ...places(done.flatMap((e) => e.ops))]);
-        this.missed = null;
+        this.status();
       },
       (e) => {
-        if (this.link === link) this.fail(String(e?.message), [OPEN]);
+        if (this.link !== link) return;
+        const error = this.engine.target[this.decl["status"]]?.["error"];
+        if (error && this.about[0] !== OPEN) this.missed = [error, this.about];
+        this.fail(String(e?.message), [OPEN]);
       },
     );
   }

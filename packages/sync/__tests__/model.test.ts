@@ -114,6 +114,20 @@ describe("直したもの", () => {
         ["refused", 0, 0],
       ],
     ],
+    [
+      "断られた知らせは、つなぎ直しに失敗しても残る",
+      "rows",
+      [
+        ["title", 0, 0],
+        ["up", 0, 0],
+        ["refused", 0, 0],
+        ["down", 0, 0],
+        ["cut", 0, 0],
+        ["wait", 0, 0],
+        ["edit", 0, 0],
+        ["cut", 0, 0],
+      ],
+    ],
   ];
   for (const [name, list, steps] of was) it(name, async () => expect(await play({ list }, steps)).toBeNull());
 
