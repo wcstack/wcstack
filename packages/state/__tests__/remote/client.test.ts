@@ -826,7 +826,7 @@ describe("同時の編集に気づく（guard）", () => {
 
   it("README の例: 自分の版か相手の版を選べる", async () => {
     const more = {
-      get lost(): any { return (this as any).sync?.refused?.find((r: any) => r.path === "note"); },
+      get lost(): any { return (this as any)["sync.refused"]?.find((r: any) => r.path === "note"); },
       useMine(this: any) { this.note = this.lost.value; this["sync.refused"] = []; },
     };
     const d = (): any => Object.defineProperties(def(), Object.getOwnPropertyDescriptors(more));

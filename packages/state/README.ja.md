@@ -4016,6 +4016,7 @@ for (const path of ["title", "items"]) hub.bind(new Kept(path, await load(path))
 const server = http.createServer(/* … */);
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
 server.on("upgrade", async (req, socket, head) => {
+  socket.on("error", () => {});                            // 途中で去った相手。サーバーを止めない
   const user = await userOf(req);                          // アプリのもの: セッションの利用者。Origin も確かめる
   if (!user) return socket.end("HTTP/1.1 401 Unauthorized\r\n\r\n");
   sockets.handleUpgrade(req, socket, head, (ws) => {
@@ -4023,13 +4024,15 @@ server.on("upgrade", async (req, socket, head) => {
     session.addEventListener("wcs-state:patch", (e) => ws.send(JSON.stringify({ patch: e.detail })));
     session.addEventListener("wcs-state:closed", () => ws.close(4401));
     ws.on("close", () => session.close());
+    ws.on("error", () => {});                              // (大きすぎる通信。ws が閉じる)
     ws.on("message", async (data) => {
-      const { id, name, args } = JSON.parse(data);
-      if (!["open", "push", "call", "window"].includes(name)) return ws.close(1008);
+      let m;
+      try { m = JSON.parse(data); } catch { /* こちらの通信ではない */ }
+      if (!["open", "push", "call", "window"].includes(m?.name) || !Array.isArray(m.args)) return ws.close(1008);
       try {
-        ws.send(JSON.stringify({ id, value: await session[name](...args) }));
+        ws.send(JSON.stringify({ id: m.id, value: await session[m.name](...m.args) }));
       } catch (e) {
-        ws.send(JSON.stringify({ id, error: e.message }));   // Refusal の文は利用者に見せるもの
+        ws.send(JSON.stringify({ id: m.id, error: e.message }));   // Refusal の文は利用者に見せるもの
       }
     });
   });
@@ -4038,6 +4041,8 @@ server.on("upgrade", async (req, socket, head) => {
 
 - **`shape` は、共有するパスに入れられるものを決めます。** ページから来た値は、これをもとに項目ごとに作り直されます。
   書かれていない名前・項目・大きさは断られます。関数や参照は表せません。shape に無い項目は、サーバーの外に出ません。
+  型は `text(最大)`、`number(最小, 最大)`、`integer(最小, 最大)`、`id()`、`flag()`、`oneOf("a", "b")`、`list(中身, 最大)`、オブジェクトの
+  `fields({ … })`、`windows` の行の `table(…)`、`null` か項目なしでもよいものの `maybe(中身)` です。`<input type="number">` を空にすると `null` が書かれます。
 - **共有する値の型は、`shape` から取り出せます。** ページの側でもう一度書く必要はありません。5.6 から。
   `Data` は型だけで、ページがサーバーのファイルを読み込むことはありません。
 
@@ -4152,7 +4157,7 @@ export default {
   $remote: { url: "/sync", paths: ["notes", "items"], guard: ["notes", "items.*.text"], status: "sync" },
   $listKeys: { items: "id" },
   notes: "", items: [], sync: null,
-  get lost() { return this.sync?.refused?.find((r) => r.path === "notes"); },
+  get lost() { return this["sync.refused"]?.find((r) => r.path === "notes"); },
   useMine() { this.notes = this.lost.value; this["sync.refused"] = []; },
   useTheirs() { this["sync.refused"] = []; },
 };
@@ -4173,6 +4178,10 @@ export default {
 - **`guard` があると、パスに書いて断られた値が、すべて `sync.refused` に残ります。** パスと理由は問いません。`{ path, keys, value }` のリストで、
   同じ場所のものは最後の 1 つです。`path` は `$remote` と同じ書き方（`"items.*.text"`）、`keys` はその行の鍵（`["a1"]`）です。後の変更が保存されても、
   ページが消すまで残ります。
+- `this.sync.refused` ではなく `this["sync.refused"]` と読みます。`sync` だけを読む getter には、ページがリストを消したことが伝わりません。
+- **残るのは最後の値で、打った文字のすべてではありません。** 変更が断られると、入力欄は相手の文章に替わります。そのまま打ち続けると相手の
+  文章に書き足すことになり、それも断られると、前に断られたものと入れ替わります。2 人が同時に打ちそうな所では、入力欄を共有しないパスに
+  結び、書き終えたときに共有するパスへ書いてください。
 - 行の追加・削除・移動は、`guard` では断られません。規則や保存の失敗で断られたときは、`sync.error` に理由が入りますが、`sync.refused` に行は残りません。
   断られた新しい行は、ページから消えます。ほかの人が消した行に書いたものは、行と一緒に無くなります。
 - `guard` が無ければ、今までどおり後のものが残ります。チェックボックスにはそのほうが合います。2 人の `count++` が 1 になることも変わりません。
