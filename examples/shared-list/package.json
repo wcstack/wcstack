@@ -6,8 +6,8 @@
     "start": "node server.js"
   },
   "dependencies": {
-    "@wcstack/state": "^5.5.0",
-    "@wcstack/sync": "^5.5.0",
+    "@wcstack/state": "^5.6.0",
+    "@wcstack/sync": "^5.6.0",
     "ws": "^8.18.0"
   }
 }
