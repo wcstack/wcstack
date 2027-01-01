@@ -18,7 +18,9 @@
  *   the runtime says nothing (the ledger-repair seam app: the page declared `deleteDone`, removed its binding and its
  *   handler, and watched `deleteFetch.status` instead — a second 204 fired nothing). Only a binding emits an event
  *   token (a script cannot), but one the lint does not see can: so it stays quiet on a page that loads a layout from a
- *   file (`<wcs-layout src>`) or has a script, besides the states' modules, that writes `eventToken.` bindings.
+ *   file (`<wcs-layout src>`) or has a script, besides the states' modules, that writes `eventToken.` bindings. What the
+ *   other half of an app of `@wcstack/app-server` binds counts (since 5.7, as for the command rule): its server.html and
+ *   its index.html load one state file, and a `<wcs-server-schedule>` fires a token that nothing in the page does.
  * - `wcs/write-path-missing` (warning): `this.<key> = …` where the state declares no `<key>` but a near one
  *   (`this.selectedID` beside `selectedId`). The write creates a new key, and the declared key's bindings stay as
  *   they were. Only with a near name: a key the state adds on purpose is not a mistake, nor is a volume's path on the
@@ -37,7 +39,8 @@ import { WcsDiagnosticCode, type WcsDiagnostic } from '../core/diagnostics.js';
 import { buildReferenceIndex } from '../core/index/referenceIndex.js';
 import { analyzeDeclarationEntries, analyzeOnHandlerSources, analyzeStatePaths, findTopLevelDeclaration, maskCommentsAndStrings } from './stateAnalyzer.js';
 import { scriptTokenNames } from './tokenDeclarations.js';
-import { isReadableStateScript } from './statePathResolver.js';
+import { isReadableStateScript, type FileReader } from './statePathResolver.js';
+import { schemaAppliesToPage } from '../core/sidecar/discover.js';
 import { suggestion } from './suggestion.js';
 import { arrayElements, literalKind } from './configDeclarationValidator.js';
 import { blankComments } from './scriptCallArgs.js';
@@ -50,12 +53,15 @@ const EMIT_AFTER = /^\s*\.\s*emit\s*\(/;
 const THIS_WRITE = /\bthis\s*\.\s*([A-Za-z_][\w$]*)\s*(?:=(?![=>])|[-+*/%&|^]=|\*\*=|<<=|>>>?=|&&=|\|\|=|\?\?=|\+\+|--)/dg;
 /** `++this.<key>` / `--this.<key>`. */
 const PRE_THIS_WRITE = /(?:\+\+|--)\s*this\s*\.\s*([A-Za-z_][\w$]*)/dg;
+/** The two documents of an app of `@wcstack/app-server`: side by side, under these names. */
+const APP_HALVES = ['server.html', 'index.html'];
 
 export function validateScriptStateUses(
   html: string,
   stateTagName: string = 'wcs-state',
   locale?: string,
   bindAttrName: string = 'data-wcs',
+  fileReader?: FileReader,
 ): WcsDiagnostic[] {
   const blocks = parseLoadedScriptBlocks(html, stateTagName).filter((block) => isReadableStateScript(block.content));
   if (blocks.length === 0) return [];
@@ -83,6 +89,17 @@ export function validateScriptStateUses(
       const prop = o.propName ?? '';
       if (prop.startsWith('command.')) receivers.add(name);
       else if (prop.startsWith('on') && !markupEmits.has(name)) markupEmits.set(name, o.pathRange);
+    }
+    // (only a state in a file of its own can be another document's too)
+    const file = blocks.find((block) => block.mountPath === null)?.modulePath;
+    if (file === undefined) return;
+    for (const half of APP_HALVES) {
+      const other = fileReader?.(half);
+      if (other === undefined || !schemaAppliesToPage(other, stateTagName, file, fileReader)) continue;
+      for (const o of buildReferenceIndex(other, { bindAttribute: bindAttrName, stateTagName }).occurrences) {
+        if (o.kind === 'eventToken') eventEmits.add(o.path);
+        else if (o.propName?.startsWith('command.')) receivers.add(o.path.slice('$command.'.length));
+      }
     }
   };
 

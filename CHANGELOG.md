@@ -8,6 +8,14 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+### Fixed
+
+- `@wcstack/lint`: **`wcs/event-token-unbound` and `wcs/command-token-unbound` know the other half of an app of `@wcstack/app-server`.** A token that only `server.html` fires (`<wcs-server-schedule>`, `<wcs-server-webhook>`) was reported on `index.html` as one that nothing fires, so a correct app failed under `--strict`. What is bound in the `server.html` beside the page counts when both load the same state file.
+
+### Documentation
+
+- `@wcstack/state`: [define-state.md](./packages/state/docs/define-state.md) shows how a state file that cannot import anything gets `defineState`'s types: a local function that returns what it is given, typed in a comment.
+
 ## [5.6.0] — 2027-01-01
 
 **5.6 makes `$remote` safer, and gives the page the types of what it shares.** A page that shares its state does not start without `script-guard`, works over plain `http:`, and sends what is typed without queueing every key. `Data<typeof shape>` reads the types of the shared paths from the `shape` the server declares, so they are written once. `$remote` and `@wcstack/sync` stay experimental. Outside them nothing that 5.0 – 5.5 document is removed, no default changes, and no package is new. `core.min.js` does not change. The record is in [docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) (Japanese). The VS Code extension has no new version: 3.4.0 is for 5.6 too.

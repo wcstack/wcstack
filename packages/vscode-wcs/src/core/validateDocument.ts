@@ -267,7 +267,7 @@ function validateText(text: string, options: ValidateDocumentOptions, applicatio
   // validator 側で code を付与して返す。
   out.push(...validateSemantics(text, stateTagName, locale, bindAttribute));
   // what a state's script uses of itself: undeclared and unbound command tokens, a write of a key it does not declare
-  out.push(...validateScriptStateUses(text, stateTagName, locale, bindAttribute));
+  out.push(...validateScriptStateUses(text, stateTagName, locale, bindAttribute, fileReader));
   // the paths its getters and methods read, checked as the bindings' are; a spread or a key's value the lint cannot read (info)
   out.push(...validateScriptReads(text, stateTagName, locale, fileReader, applicationSchema, bindAttribute));
   // what its getters, setters and methods write: a getter that writes, a getter without a setter written, setters that

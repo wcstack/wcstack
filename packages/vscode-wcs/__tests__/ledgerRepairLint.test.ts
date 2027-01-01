@@ -227,6 +227,37 @@ describe('L2 wcs/event-token-unbound — どの eventToken. 束縛も出さな�
     const [found] = ofCode(validate(html, 'en', { './state.js': file }), WcsDiagnosticCode.EventTokenUnbound);
     expect(file.slice(found.origin!.start, found.origin!.end)).toBe('deleteDone');
   });
+
+  describe('@wcstack/app-server のアプリ — server.html と index.html が 1 つの state のファイルを読む', () => {
+    const STATE = `export default {
+  $eventTokens: ["cleanup", "picked", "orphan"],
+  $commandTokens: ["focusTitle"],
+  $on: { cleanup(state) {}, picked(state) {}, orphan(state) {} },
+  edit() { this.$command.focusTitle.emit(); },
+};
+`;
+    const SERVER = `<wcs-state src="./state.js"></wcs-state>
+<wcs-server-schedule at="03:00" data-wcs="eventToken.fired: cleanup"></wcs-server-schedule>`;
+    const INDEX = `<wcs-state src="state.js"></wcs-state><my-list data-wcs="eventToken.picked: picked"></my-list><my-field data-wcs="command.focus: $command.focusTitle"></my-field>`;
+    const unbound = (html: string, files: Record<string, string>): string[] => {
+      const files_ = { './state.js': STATE, 'state.js': STATE, ...files };
+      return validate(html, 'en', files_)
+        .filter((d) => d.code === WcsDiagnosticCode.EventTokenUnbound || d.code === WcsDiagnosticCode.CommandTokenUnbound)
+        .map((d) => STATE.slice(d.origin!.start, d.origin!.end));
+    };
+
+    it('もう片方の文書が出すトークン・受けるコマンドは、束縛があるものとする。どちらにも無い名前は言う', () => {
+      expect(unbound(INDEX, { 'server.html': SERVER, 'index.html': INDEX })).toEqual(['orphan']);
+      expect(unbound(SERVER, { 'server.html': SERVER, 'index.html': INDEX })).toEqual(['orphan']);
+    });
+
+    it('隣が無いとき・隣が別の state を読むとき・state をページに書いたときは、そのページの束縛だけを見る', () => {
+      expect(unbound(INDEX, {})).toEqual(['cleanup', 'orphan']);
+      expect(unbound(INDEX, { 'server.html': SERVER.replace('./state.js', './other.js') })).toEqual(['cleanup', 'orphan']);
+      const inline = state(`$eventTokens: ["cleanup"],`);
+      expect(ofCode(validate(inline, 'en', { './state.js': STATE, 'server.html': SERVER }), WcsDiagnosticCode.EventTokenUnbound)).toHaveLength(1);
+    });
+  });
 });
 
 describe('L4 wcs/array-index-assign — オブジェクトのキーへの代入を配列の添字と呼ばない', () => {

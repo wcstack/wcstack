@@ -83,6 +83,20 @@ export default defineState({
 
 Install the same version you pin in the URL (`npm install -D @wcstack/state@4.32.0 typescript`). `tsc --noEmit` — or [`wcs-tsc`](../../typescript/README.md), which checks the pages' inline scripts too and still resolves this URL through `paths` — then types `this` in the file. Without the import the file is plain JavaScript to the compiler: its object literal is open, and `this.questoin = ""` passes.
 
+**A file that can import nothing** — one that a server reads too, or one that must not ask another site for anything — writes the function itself. `defineState` returns what it is given, so only its type is needed, and a comment names that:
+
+```javascript
+// public/state.js
+/** @type {typeof import("@wcstack/state/define").defineState} */
+const defineState = (state) => state;
+
+export default defineState({
+  // …
+});
+```
+
+Keep the name `defineState`: `wcs-schema`, `wcs-validate` and the VS Code extension look for it.
+
 ### HTML Inline Script
 
 ```html

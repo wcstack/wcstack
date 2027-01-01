@@ -83,6 +83,20 @@ export default defineState({
 
 インストールするのは URL に固定したのと同じ版です（`npm install -D @wcstack/state@4.32.0 typescript`）。これで `tsc --noEmit` —— または [`wcs-tsc`](../../typescript/README.ja.md)。ページのインラインスクリプトも検査し、この URL は `paths` で解決したままです —— がファイルの `this` に型を付けます。import が無ければ、コンパイラにとってファイルはただの JavaScript です: オブジェクトリテラルは開いていて、`this.questoin = ""` が通ります。
 
+**何も import できないファイル** —— サーバーも読むファイルや、ほかのサイトに取りに行かせたくないファイル —— には、関数そのものを書きます。`defineState` は渡されたものを返すだけなので、要るのは型だけで、それはコメントで名指せます。
+
+```javascript
+// public/state.js
+/** @type {typeof import("@wcstack/state/define").defineState} */
+const defineState = (state) => state;
+
+export default defineState({
+  // …
+});
+```
+
+名前は `defineState` のままにしてください。`wcs-schema`・`wcs-validate`・VS Code 拡張はこの名前を探します。
+
 ### HTML インラインスクリプト
 
 ```html
