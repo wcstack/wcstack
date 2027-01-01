@@ -4190,10 +4190,11 @@ export default {
 
 - The change made on a value that is not there any more is refused: the page shows the other one's, and `sync.error` says
   `changed by somebody else meanwhile: notes`. Typing on does not refuse a page's own changes.
-- **With `guard`, `sync.refused` has every value the server refused**, at any path and for any reason: a list of
+- **With `guard`, `sync.refused` has every value that was written to a path and refused**, at any path and for any reason: a list of
   `{ path, keys, value }`, the last of each place. `path` is as in `$remote` (`"items.*.text"`), `keys` are the keys of its rows
   (`["a1"]`). It stays until the page takes it away, also when a later change is saved.
-- Adding, removing and moving rows is not refused. What is typed into a row somebody else removed goes with the row.
+- Adding, removing and moving rows is not refused by `guard`. When a rule or a failed save refuses it, `sync.error` says so, but
+  `sync.refused` does not have the row: a new row that was refused is gone from the page. What is typed into a row somebody else removed goes with the row.
 - Without `guard` nothing changes: the later one stays. That is right for a checkbox, and `count++` of two people is still one.
 
 ## TypeScript Support

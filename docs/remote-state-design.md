@@ -82,8 +82,9 @@ whole. Changes of a list (`~`) are not: rows are added and removed by key, and d
 page types while its last write is not answered is made on that write; if that one is refused, on what that one was made on. So a page
 is not refused for its own writes, and somebody else's is not missed.
 
-Refusing alone would only move the loss to the other person, so with `guard` the page keeps what was refused, for whatever reason and
-at whatever path, in `status.refused`, until it takes it away. The guard is a help for the person who writes, not a limit on what a page
+Refusing alone would only move the loss to the other person, so with `guard` the page keeps each value (`=`) that was refused, for whatever
+reason and at whatever path, in `status.refused`, until it takes it away. Changes of a list are not kept: a new row that a rule or a
+failed save refused is gone. The guard is a help for the person who writes, not a limit on what a page
 may do: that is `access.write`. What is typed into a row somebody else removed is lost with the row.
 
 ## 4. The boundary
