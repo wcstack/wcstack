@@ -770,6 +770,18 @@ describe("同時の編集に気づく（guard）", () => {
     expect(q.s.sync.refused.map((r: any) => [r.path, r.value])).toEqual([["user", { bio: "q's", name: "Q" }]]);
   });
 
+  it("refused には、場所ごとに最後の 1 つが残る。行は鍵で区別する", async () => {
+    wire.hub = serve(disk("a", "b"), (put) => put.some((x) => x.row.text.startsWith("bad")), def());
+    const p = page(def());
+    await live(p);
+    for (const [path, v] of [["items.0.text", "bad 1"], ["items.1.text", "bad 2"], ["items.0.text", "bad 3"]]) {
+      p.s[path] = v;
+      p.drain();
+      await until(() => p.s.sync.refused.some((r: any) => r.value === v));
+    }
+    expect(p.s.sync.refused).toEqual([{ path: "items.*.text", keys: ["a"], value: "bad 3" }, { path: "items.*.text", keys: ["b"], value: "bad 2" }]);
+  });
+
   it("README の例: 自分の版か相手の版を選べる", async () => {
     const more = {
       get lost(): any { return (this as any).sync?.refused?.find((r: any) => r.path === "note"); },
