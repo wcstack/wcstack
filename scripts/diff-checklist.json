@@ -85,6 +85,14 @@
       "paths": ["^examples/.*\\.(html|css|m?[jt]sx?|vue)$", "^packages/[^/]+/examples/.*\\.(html|css|m?[jt]s)$", "^packages/devtools/src/"],
       "check": "What an example app or the devtools overlay shows may have changed: operate the built page, look at it, and put the screenshots and what was done and seen in the pull request (.claude/skills/screen-check), or say in one line that nothing a person sees changed.",
       "source": "docs/verification-practices-study.md §4.11 (the first look found the overlay cut off on a phone, with every spec green)"
+    },
+    {
+      "id": "docs-reader",
+      "paths": [
+        "^packages/(state|sync)/README\\.md$"
+      ],
+      "check": "When this adds a public feature or changes the code a README tells people to write: has somebody with only the public documents built something with it (.claude/skills/docs-reader)? Or say in one line that it does neither.",
+      "source": "docs/verification-practices-study.md §4.13 (the README's own server stopped at one empty message, and its guard example did not close; every test was green)"
     }
   ]
 }

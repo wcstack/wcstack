@@ -4035,6 +4035,7 @@ for (const path of ["title", "items"]) hub.bind(new Kept(path, await load(path))
 const server = http.createServer(/* … */);
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
 server.on("upgrade", async (req, socket, head) => {
+  socket.on("error", () => {});                            // one who left in between: not the end of the server
   const user = await userOf(req);                          // yours: the session's user, and the Origin checked
   if (!user) return socket.end("HTTP/1.1 401 Unauthorized\r\n\r\n");
   sockets.handleUpgrade(req, socket, head, (ws) => {
@@ -4042,13 +4043,15 @@ server.on("upgrade", async (req, socket, head) => {
     session.addEventListener("wcs-state:patch", (e) => ws.send(JSON.stringify({ patch: e.detail })));
     session.addEventListener("wcs-state:closed", () => ws.close(4401));
     ws.on("close", () => session.close());
+    ws.on("error", () => {});                              // (too much at once: ws closes it)
     ws.on("message", async (data) => {
-      const { id, name, args } = JSON.parse(data);
-      if (!["open", "push", "call", "window"].includes(name)) return ws.close(1008);
+      let m;
+      try { m = JSON.parse(data); } catch { /* not ours */ }
+      if (!["open", "push", "call", "window"].includes(m?.name) || !Array.isArray(m.args)) return ws.close(1008);
       try {
-        ws.send(JSON.stringify({ id, value: await session[name](...args) }));
+        ws.send(JSON.stringify({ id: m.id, value: await session[m.name](...m.args) }));
       } catch (e) {
-        ws.send(JSON.stringify({ id, error: e.message }));   // a Refusal: its message is for the user
+        ws.send(JSON.stringify({ id: m.id, error: e.message }));   // a Refusal: its message is for the user
       }
     });
   });
@@ -4057,7 +4060,9 @@ server.on("upgrade", async (req, socket, head) => {
 
 - **`shape` says what each shared path can hold.** Every value from a page is built again from it, field by
   field. A name, a field or a size that is not in it is refused, and it cannot express a function or a
-  reference. A field the shape does not have never leaves the server.
+  reference. A field the shape does not have never leaves the server. The types are `text(max)`, `number(min, max)`,
+  `integer(min, max)`, `id()`, `flag()`, `oneOf("a", "b")`, `list(of, max)`, `fields({ … })` for an object, `table(…)` for the
+  rows of `windows`, and `maybe(of)` for what may be `null` or missing: an emptied `<input type="number">` writes `null`.
 - **The types of the shared values can be read from `shape`**, so that the page does not write them again.
   Since 5.6. `Data` is a type only: the page loads nothing of the server's.
 
@@ -4173,7 +4178,7 @@ export default {
   $remote: { url: "/sync", paths: ["notes", "items"], guard: ["notes", "items.*.text"], status: "sync" },
   $listKeys: { items: "id" },
   notes: "", items: [], sync: null,
-  get lost() { return this.sync?.refused?.find((r) => r.path === "notes"); },
+  get lost() { return this["sync.refused"]?.find((r) => r.path === "notes"); },
   useMine() { this.notes = this.lost.value; this["sync.refused"] = []; },
   useTheirs() { this["sync.refused"] = []; },
 };
@@ -4194,6 +4199,10 @@ export default {
 - **With `guard`, `sync.refused` has every value that was written to a path and refused**, at any path and for any reason: a list of
   `{ path, keys, value }`, the last of each place. `path` is as in `$remote` (`"items.*.text"`), `keys` are the keys of its rows
   (`["a1"]`). It stays until the page takes it away, also when a later change is saved.
+- Read `this["sync.refused"]`, not `this.sync.refused`: a getter that reads only `sync` does not hear that the page took the list away.
+- **It keeps the last value, not every keystroke.** Once a change is refused the field shows the other one's text. Who goes on typing
+  types into that, and if this is refused too, it takes the place of what was refused before. When both are likely to type at the
+  same moment, bind the field to a path that is not shared, and write it to the shared one when the person is done.
 - Adding, removing and moving rows is not refused by `guard`. When a rule or a failed save refuses it, `sync.error` says so, but
   `sync.refused` does not have the row: a new row that was refused is gone from the page. What is typed into a row somebody else removed goes with the row.
 - Without `guard` nothing changes: the later one stays. That is right for a checkbox, and `count++` of two people is still one.

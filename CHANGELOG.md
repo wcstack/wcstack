@@ -36,6 +36,8 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 - `@wcstack/state`: [define-state.md](./packages/state/docs/define-state.md) shows how a state file that cannot import anything gets `defineState`'s types: a local function that returns what it is given, typed in a comment.
 - `$remote`: the [design document](./docs/remote-state-design.md#9-lineage) names what came before it, and what differs (#1114).
+- `$remote`: **the README's own server for `createStateHub` stopped when somebody signed in sent a message that is not JSON, or one over 1 MiB.** If you copied it (5.5, 5.6), take the two `on("error")` lines and the checked `JSON.parse` from it. `@wcstack/sync` was not affected.
+- `$remote`: the types of `shape` are listed, and what `sync.refused` does not keep is said.
 
 ## [5.6.0] — 2027-01-01
 

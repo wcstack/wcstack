@@ -304,3 +304,10 @@ Thirteen defects of `$remote`, the hub and `@wcstack/sync` were found after 5.5.
 - **How much:** 1,500 plays for each of six settings with a fixed seed in a pull request (about 20 s); new seeds for ten minutes a week in `deep.yml`.
 - **The rule:** a new feature of `$remote` first adds its step and its law to the model.
 - **Not covered:** `windows`, a third person, several rooms or servers, messages that overtake each other, the WebSocket itself, and a rule whose meaning is wrong (#1110).
+
+### 4.13 The README's `$remote` in a browser, and a reader of the public documents only (decided 2027-01-02)
+
+- **The browser test** (`e2e/tests/remote-readme.spec.ts`) takes the code out of the READMEs of `@wcstack/sync` and `@wcstack/state` and runs it as written. Only what the reader has to write is added. The page is opened over plain http under a name that is not localhost, so it is no secure context. A README that no longer fits fails the test. In another test, somebody who is signed in sends the two servers about thirty things they should not; neither may stop, and nobody else's page may change.
+- **The reader** (`.claude/skills/docs-reader`). An agent with an empty context gets the READMEs, the built packages and a situation, not the name of the feature, and builds a small app. It writes down each place where it had to guess. Once per new public feature, before the pull request; not a gate.
+- **What the two found while they were added:** the README's own server for `createStateHub` stopped at one empty message of somebody signed in, and its `guard` example did not close after "Keep theirs" (both corrected). `guard` keeps the last refused value of a place only, so somebody who types on while another types too loses the first part of it (in the README now; what it should do is open). The model test and the unit tests could not see any of them: the code did what its author meant.
+- **Not covered:** other browsers than Chromium, a proxy that ends TLS, a peer that floods the server.
