@@ -63,11 +63,11 @@ export class StateSession extends EventTarget {
   "open"(page: unknown, at: unknown): unknown {
     return this.hub.take(this, () => this.hub.boundary.open(page, at));
   }
-  "push"(page: unknown, seq: unknown, ops: unknown, was?: unknown): unknown {
+  "push"(page: unknown, seq: unknown, ops: unknown, was?: unknown, again?: unknown): unknown {
     // (the page is told, and puts its own change back)
     const told = (e: unknown): unknown => ({ "ok": false, "reason": (e as Refusal).message });
     try {
-      const r = this.hub.take(this, () => this.hub.boundary.push(page, seq, ops, was));
+      const r = this.hub.take(this, () => this.hub.boundary.push(page, seq, ops, was, again));
       return isPromise(r) ? r.catch(told) : r;
     } catch (e) {
       return told(e);
@@ -285,6 +285,8 @@ export class StateHub {
   private readonly acked = new Map<string, number>();
   /** What was refused of late, by page: one whose link was cut before it was told hears it when it is back. */
   private readonly refused = new Map<string, [seq: number, reason: string][]>();
+  /** Where a change is refused that was made on what is not there any more. */
+  private readonly guard: string[];
   /** Pages are drawn one after another: `drawn` is one object, and has one person's profile in it at a time. */
   private drawing: Promise<unknown> = Promise.resolve();
   /** What pages ask, and what is asked again for them after a change: neither waits for the other. */
@@ -323,6 +325,8 @@ export class StateHub {
     });
     for (const p of [...this.rep.paths.fixed, ...this.rep.paths.partial.map((u) => u.path)])
       if (!this.boundary.has(p)) raiseError(`access.shape: "${p}" is shared and has no shape.`);
+    for (const g of (this.guard = definition.$remote["guard"] ?? []))
+      if (!definition.$remote["status"] || this.rep.paths.cover(g) !== "in") raiseError(`$remote.guard "${g}": needs a shared path, and $remote.status.`);
     for (const p of this.boundary.keyless())
       if (this.rep.paths.cover(p) !== "no")
         raiseError(`$remote "${p}" needs $listKeys "${p}", the name of a field: a row is found by its key.`);
@@ -711,7 +715,7 @@ export class StateHub {
   private wants({ s, list, query }: Asking): boolean {
     return !s.ended && s.asked.get(list) === query;
   }
-  private push(s: StateSession, { page, seq, ops, was }: Push): unknown {
+  private push(s: StateSession, { page, seq, ops, was, again }: Push): unknown {
     const who = s.scope(page),
       key = `${who}/${seq}`;
     if ((this.acked.get(who) ?? 0) >= seq) {
@@ -733,7 +737,7 @@ export class StateHub {
           let does: Op[] | string;
           // (a rule that throws refuses)
           try {
-            does = this.refuse(base, was ? this.left(base, ops as Op[], was) : (ops as Op[]), s.user);
+            does = this.refuse(base, was ? this.left(base, ops as Op[], was, again) : (ops as Op[]), s.user);
           } catch (e) {
             if (e instanceof Refusal) throw e;
             console.error(e);
@@ -755,12 +759,16 @@ export class StateHub {
     return r;
   }
   /**
-   * What is still to be done of a change that another run of the server, or another server, may have saved: its answer never came. What
+   * What is still to be done of a change that says what it was made on: a page guards the place, or another run of the server, or
+   * another server, may have saved it, and its answer never came (`again`). What
    * is there already is not done twice, and what somebody else wrote since is not written over.
    */
-  private left(base: any, ops: Op[], was: string[]): Op[] {
+  private left(base: any, ops: Op[], was: string[], again: boolean): Op[] {
     const now = marks(base, ops);
     return ops.flatMap((op, i): Op[] => {
+      const path = patternOf(op[1]);
+      // (sent for the first time: only a value under a path of `guard`, or one that holds it, is looked at)
+      if (!again && (op[0] === "~" || !this.guard.some((g) => under(path, g) || under(g, path)))) return [op];
       if (op[0] === "~") {
         const list = valueAt(base, op[1]),
           has = new Set(Array.isArray(list) ? list.map((r) => r?.[op[2]]) : []),
@@ -770,7 +778,7 @@ export class StateHub {
       if (now[i] === was[i]) return [op];
       // (its row is gone: a remove wins)
       if (now[i] === mark(op[2]) || valueAt(base, op[1].slice(0, -1)) === undefined) return [];
-      throw new Refusal(`changed by somebody else meanwhile: ${patternOf(op[1])}`);
+      throw new Refusal(`changed by somebody else meanwhile: ${path}`);
     });
   }
   /**

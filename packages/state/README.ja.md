@@ -3985,6 +3985,7 @@ export default {
 | `paths` | 共有するもの。`"items"` はその値と、その下のすべて。`"!items.*.editing"` は除くもので、両側がそれぞれに持ちます。`"rows.*.done"` は、両側にある行のその項目だけで、リストはページが読み込みます。`*` のあるパスには `$listKeys` が要ります。5.7（未リリース）から、オブジェクトのリストにはすべて要ります。鍵は関数ではなく、項目の名前で書きます。getter は共有できません。その計算の元を共有してください |
 | `windows` | 大きなリスト。`{ rows: { query: "ask", total: "count" } }`。ページは、`ask` の値 `{ where, order, offset, limit }` が指す行だけを持ち、`count` に全体の件数が入ります |
 | `commands` | ページがサーバーに実行を頼めるメソッド。`await this.$remoteCall("clear", …)` |
+| `guard` | 5.7（未リリース）から。このページが読んだ後にほかの人が書いていたら、変更を断るパス。[下](#2-人が同じ文章を直すときguard)に説明があります。`status` が要ります |
 | `status` | `{ state, pending, error, user, loading }` を書く場所。`state` は `connecting`・`live`・`offline`・`signed-out`・`refused`・`user-changed` のどれかです。`user-changed` は、別の人がサインインしたことを表します。前の人の変更は送らず、つながらないままになるので、再読み込みを促してください。後の 3 つになると、つなぎ直しません |
 | `url` | 接続を作る関数に渡されます |
 
@@ -4139,6 +4140,41 @@ bootstrapState();
   `session.renew(user)` で権限を新しくし、`hub.disconnect((user) => …)` で接続を終わらせます。
 - hub 1 つが、共有する state 1 つです。部屋・文書・人ごとに 1 つ作ってください。1 つのプロセスの中で動きます。
 - サーバーでは、`$watch`・`$stream` とライフサイクルのコールバックは動きません（[`/headless`](#ページなしで計算するwcstackstateheadless) と同じです）。
+
+### 2 人が同じ文章を直すとき（`guard`）
+
+5.7（未リリース）から。2 人が同じ値を同時に書くと、後に届いたものが残り、だれにも知らせはありません。それでは困るパスを `guard` に
+挙げます。
+
+```js
+export default {
+  $remote: { url: "/sync", paths: ["notes", "items"], guard: ["notes", "items.*.text"], status: "sync" },
+  $listKeys: { items: "id" },
+  notes: "", items: [], sync: null,
+  get lost() { return this.sync?.refused?.find((r) => r.path === "notes"); },
+  useMine() { this.notes = this.lost.value; this["sync.refused"] = []; },
+  useTheirs() { this["sync.refused"] = []; },
+};
+```
+
+```html
+<textarea data-wcs="value: notes"></textarea>
+<template data-wcs="if: lost">
+  <p>ほかの人がメモを変えました。あなたの版:</p>
+  <pre data-wcs="textContent: lost.value"></pre>
+  <button data-wcs="onclick: useMine">自分の版にする</button>
+  <button data-wcs="onclick: useTheirs">相手の版のままにする</button>
+</template>
+```
+
+- もう無い値の上に作られた変更は断られます。ページには相手のものが表示され、`sync.error` は
+  `changed by somebody else meanwhile: notes` になります。続けて打っても、自分の前の変更のせいで断られることはありません。
+- **`guard` があると、パスに書いて断られた値が、すべて `sync.refused` に残ります。** パスと理由は問いません。`{ path, keys, value }` のリストで、
+  同じ場所のものは最後の 1 つです。`path` は `$remote` と同じ書き方（`"items.*.text"`）、`keys` はその行の鍵（`["a1"]`）です。後の変更が保存されても、
+  ページが消すまで残ります。
+- 行の追加・削除・移動は、`guard` では断られません。規則や保存の失敗で断られたときは、`sync.error` に理由が入りますが、`sync.refused` に行は残りません。
+  断られた新しい行は、ページから消えます。ほかの人が消した行に書いたものは、行と一緒に無くなります。
+- `guard` が無ければ、今までどおり後のものが残ります。チェックボックスにはそのほうが合います。2 人の `count++` が 1 になることも変わりません。
 
 ## TypeScript サポート
 

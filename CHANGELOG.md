@@ -18,6 +18,7 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 - `@wcstack/sync`: **`patience`, how many seconds a function of `stores` may take (30)**, and an `AbortSignal` as the last argument of each, aborted when it is over.
 - `@wcstack/state`, `@wcstack/sync`: **a rule of `access.write` gets `after`, the state as it would be after the change**, getters included: `({ after }) => after.total <= 100`. `state` is the one before it, as it was, and the README says so now: a rule about a total that read it let the change through that broke the total, and refused the one that repaired it (#1110).
+- `@wcstack/state`, `@wcstack/sync`: **`$remote.guard` names the paths where two people's edits must not overwrite each other in silence.** A change made on a value that is not there any more is refused, and the value stays in `refused` of `$remote.status` until the page takes it away. Without `guard` the later one stays, as before (#1113).
 
 ### Changed
 
