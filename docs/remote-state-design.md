@@ -35,7 +35,7 @@ The hub does one job at a time, in the order they came:
 So a change a database refuses is seen by the page that asked and by nobody else. The price is that one slow store makes the next
 change wait. A page does not wait: it shows its own change at once.
 
-Since 5.6 (not released yet) a page does not add to that wait by typing. A change that only writes over one that is not answered yet is held until the
+Since 5.6, a page does not add to that wait by typing. A change that only writes over one that is not answered yet is held until the
 answer, and later ones like it take its place, so a value has one change on its way and one behind it. A write elsewhere, a
 `$remoteCall` and leaving the page send it first: the order is the one they were made in. Changes of lists (`~`) are not put together.
 
