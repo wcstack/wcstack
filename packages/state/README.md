@@ -4100,7 +4100,8 @@ server.on("upgrade", async (req, socket, head) => {
   that user. A path with no store lives in this process only: `hub.loose(boundPaths)` lists them.
   The hub waits for `save` as long as it takes, and everybody's next change waits with it: give your database a time limit.
 - **Rows can be saved one by one**: `static tables = { rows: { find, get, save } }`, and a list of `windows`
-  needs it — see the [design document](../../docs/remote-state-design.md#5-stores).
+  needs it — see the [design document](../../docs/remote-state-design.md#5-stores). Since 5.7 (not released yet) `find` may be called
+  again before it has answered: up to 8 times at once for what pages ask, and 8 for what is read again after a change.
 - The server's own code writes with `hub.write((s) => …)`, all of it or none, and reads with `hub.read((s) => …)`.
   In a method the hub runs, `this.$remoteRows("rows")` reads and writes the rows of a `windows` list.
 

@@ -159,6 +159,12 @@ A list with `$listKeys` has the order of its store: `load` decides it. A new row
 
 Since 5.7 (not released yet) every list of objects needs the name of its key's field in `$listKeys`, a list in a row too (`"items.*.parts": "id"`). Without it `createSync` does not start: a change could land in another row.
 
+### A slow `find`
+
+Since 5.7 (not released yet) a search of one page keeps nobody else waiting. In one room `find` is called up to 8 times at once for what pages ask, and up to 8 times for what is read again after a change, so it must not count on being called alone: take a connection of your pool in each call.
+
+Adding, removing or moving a row still waits until what the open pages ask has been read again, each different question once. With 40 different questions open and a `find` of 20 ms, that is about 100 ms. So give the fields pages filter and sort by an index.
+
 ### A store that does not answer
 
 The changes of a room are saved one after another, so one that is never answered (a dead connection, a lock) would stop the room. Since 5.7 (not released yet) a function of `stores` has `patience` seconds (30). After that:

@@ -33,6 +33,10 @@ export interface HubOptions {
 const LOG = 4 << 20;
 /** How many pages are remembered that are not here: by what each has sent, a change sent again is known. */
 const PAGES = 10_000;
+/** How many questions a store is asked at once, of those of one kind: what pages ask, and what is asked again after a change. */
+const SEATS = 8;
+/** How often what a page asks is read beside the line, when each time something else was saved meanwhile. */
+const BESIDE = 3;
 const hubs = new WeakMap<Engine, StateHub>();
 let installed = false;
 
@@ -175,6 +179,18 @@ interface Table {
   find(q: Query, total: boolean): any;
   get(keys: unknown[]): any;
   save(c: RowChanges, undo?: boolean): unknown;
+  /** Counts its changes: what was read before one may not have it. */
+  age: number;
+}
+/** What a page asks for. `got`: the answer, read beside the line when the table was `age`; none: it is read in the line. */
+interface Asking {
+  s: StateSession;
+  list: string;
+  query: Query;
+  got: { r: any } | { error: unknown } | null;
+  age: number;
+  /** Something was saved since: to be read once more. */
+  again: boolean;
 }
 interface Job {
   /** What it changes, asked again when the ground moved. Throws a Refusal. `base`: what is agreed, with the table rows it is about. */
@@ -182,7 +198,7 @@ interface Job {
   /** What a page sent: which rows have to be read before it is judged. */
   wants?: Op[];
   /** Not a change: a page asks for rows. */
-  look?: { s: StateSession; list: string; query: Query };
+  look?: Asking;
   /** A table another program changed. */
   told?: Table;
   /** Server's own fields that changed beside the shared ones. */
@@ -205,6 +221,30 @@ export class NotSaved extends Refusal {
 }
 // (not by a string: the names are shortened)
 const isStore = (x: Store | Table): x is Store => (x as Store).path !== undefined;
+/** So many at once; the others wait. What answers at once, with a seat free, is answered at once. */
+class Seats {
+  private free = SEATS;
+  private readonly waiting: (() => void)[] = [];
+  run<R>(fn: () => R | Promise<R>): R | Promise<R> {
+    if (!this.free) return new Promise<void>((ok) => this.waiting.push(ok)).then(() => this.sit(fn));
+    this.free--;
+    return this.sit(fn);
+  }
+  private sit<R>(fn: () => R | Promise<R>): R | Promise<R> {
+    let r: R | Promise<R> | undefined;
+    try {
+      r = fn();
+    } finally {
+      if (!isPromise(r)) this.leave();
+    }
+    return isPromise(r) ? (r as Promise<R>).finally(() => this.leave()) : r;
+  }
+  private leave(): void {
+    const next = this.waiting.shift();
+    if (next) next();
+    else this.free++;
+  }
+}
 const isPromise = (v: any): v is Promise<unknown> => typeof v?.then === "function";
 const json = (v: unknown): string => JSON.stringify(v) ?? "";
 
@@ -247,6 +287,9 @@ export class StateHub {
   private readonly refused = new Map<string, [seq: number, reason: string][]>();
   /** Pages are drawn one after another: `drawn` is one object, and has one person's profile in it at a time. */
   private drawing: Promise<unknown> = Promise.resolve();
+  /** What pages ask, and what is asked again for them after a change: neither waits for the other. */
+  private readonly asks = new Seats();
+  private readonly checks = new Seats();
   /** Tables that could not be read for a page: asked again in a moment. */
   private readonly behind = new Set<Table>();
   readonly boundary: Boundary;
@@ -473,6 +516,7 @@ export class StateHub {
           find: (q, total) => core[rows["find"]](q, total),
           get: (k) => core[rows["get"]](k),
           save: (c, undo) => core[rows["save"]](c, !!undo),
+          age: 0,
         };
         this.tables.set(path, T);
         const on = (): void => this.told(T);
@@ -641,7 +685,31 @@ export class StateHub {
   }
   private look(s: StateSession, { list, query }: Look): unknown {
     s.asked.set(list, query);
-    return this.transact({ ahead: null, beside: [], who: null, seq: 0, look: { s, list, query } }, () => null);
+    return this.ask(s, list, query, BESIDE);
+  }
+  /** Reads what a page asks for, and only then stands in line with it: a slow search keeps nobody's change waiting. */
+  private ask(s: StateSession, list: string, query: Query, tries: number): unknown {
+    const T = this.tables.get(list),
+      look: Asking = { s, list, query, got: null, age: 0, again: false };
+    const stand = (): unknown =>
+      this.transact({ ahead: null, beside: [], who: null, seq: 0, look }, () => (look.again ? this.ask(s, list, query, tries - 1) : null));
+    if (!T || !tries) return stand();
+    const got = (r: unknown): unknown => ((look.got = { r }), stand()),
+      not = (error: unknown): unknown => ((look.got = { error }), stand());
+    let r: unknown;
+    try {
+      r = this.asks.run(() => {
+        look.age = T.age;
+        // (it may have waited, and the page be gone, or ask for something else by now)
+        return this.wants(look) ? T.find(query, !!T.total) : null;
+      });
+    } catch (e) {
+      return not(e);
+    }
+    return isPromise(r) ? r.then(got, not) : got(r);
+  }
+  private wants({ s, list, query }: Asking): boolean {
+    return !s.ended && s.asked.get(list) === query;
   }
   private push(s: StateSession, { page, seq, ops, was }: Push): unknown {
     const who = s.scope(page),
@@ -890,7 +958,7 @@ export class StateHub {
     if (job.look || job.told) {
       try {
         const more = job.look
-          ? yield* this.fill(job.look.s, job.look.list, job.look.query)
+          ? yield* this.fill(job.look)
           : yield* this.refresh(new Map([[job.told!, null]]));
         // (no change of what is shared: it has no number)
         this.sendRows(more);
@@ -1138,16 +1206,21 @@ export class StateHub {
     };
   }
   // --- the rows each page has ---
-  private *find(T: Table, q: Query, count = true): Generator<Promise<unknown>, { rows: any[]; total: number | null }, any> {
-    let r = T.find(q, count && !!T.total);
-    if (isPromise(r)) r = yield r;
+  private given(T: Table, r: any): { rows: any[]; total: number | null } {
     return { rows: this.boundary.give(T.list, clone(r["rows"]), this.lost), total: r["total"] ?? null };
   }
-  private *fill(s: StateSession, list: string, query: Query): Generator<Promise<unknown>, Map<StateSession, Op[]>, any> {
-    const T = this.tables.get(list);
-    // (asked for something else since)
-    if (!T || s.ended || s.asked.get(list) !== query) return new Map();
-    const { rows, total } = yield* this.find(T, query);
+  private *fill(look: Asking): Generator<Promise<unknown>, Map<StateSession, Op[]>, any> {
+    const { s, list, query, got } = look,
+      T = this.tables.get(list);
+    if (!T || !this.wants(look)) return new Map();
+    if (got && "error" in got) throw got.error;
+    if (got && look.age !== T.age) {
+      look.again = true;
+      return new Map();
+    }
+    let r = got ? got.r : T.find(query, !!T.total);
+    if (isPromise(r)) r = yield r;
+    const { rows, total } = this.given(T, r);
     s.windows.set(list, { query, id: json(query), rows, total });
     const ops: Op[] = [["=", [list], rows]];
     if (T.total) ops.push(["=", [T.total], total]);
@@ -1157,31 +1230,59 @@ export class StateHub {
   private *refresh(tables: Map<Table, Touched | null>): Generator<Promise<unknown>, Map<StateSession, Op[]>, any> {
     const out = new Map<StateSession, Op[]>();
     for (const [T, t] of tables) {
-      const known = new Map<string, { rows: any[]; total: number | null } | null>(),
-        totals = new Map<string, number | null>();
-      for (const s of [...this.sessions]) {
+      T.age++;
+      const known = new Map<string, { rows: any[]; total: number | null }>(),
+        totals = new Map<string, number | null>(),
+        todo = new Map<string, Query>();
+      for (const s of this.sessions) {
         const w = s.windows.get(T.list);
         if (!w) continue;
         // a change of fields a query neither filters nor sorts by leaves its rows where they are, and their number
         const counted = !!t?.fields && !w.query.where.some(([f]) => t.fields!.has(f));
         if (counted && !w.query.order.some(([f]) => t!.fields!.has(f)) && !w.rows.some((r) => t!.keys.has(r[T.key]))) continue;
-        if (!known.has(w.id)) {
-          const where = json(w.query.where);
-          if (counted) totals.set(where, w.total);
-          // (what is saved is saved: a page whose rows cannot be read now keeps the ones it has)
+        if (counted) totals.set(json(w.query.where), w.total);
+        todo.set(w.id, w.query);
+      }
+      while (todo.size) {
+        const counting = new Set<string>(),
+          slow: Promise<unknown>[] = [];
+        for (const [id, q] of [...todo]) {
+          // (pages of one search differ by their place in it only: it is counted once)
+          const where = json(q.where),
+            other = totals.has(where) || counting.has(where);
+          counting.add(where);
+          const got = (r: unknown): void => {
+              const g = this.given(T, r);
+              if (!other) totals.set(where, g.total);
+              known.set(id, g);
+            },
+            // (what is saved is saved: a page whose rows cannot be read now keeps the ones it has)
+            not = (e: unknown): void => {
+              console.error(e);
+              todo.delete(id);
+              known.delete(id);
+              this.later(T);
+            };
           try {
-            const got = yield* this.find(T, w.query, !totals.has(where));
-            // (pages of one search differ by their place in it only: it is counted once)
-            if (totals.has(where)) got.total = totals.get(where)!;
-            else totals.set(where, got.total);
-            known.set(w.id, got);
+            const r = this.checks.run(() => T.find(q, !other && !!T.total));
+            if (isPromise(r)) slow.push(r.then(got).catch(not));
+            else got(r);
           } catch (e) {
-            console.error(e);
-            known.set(w.id, null);
-            this.later(T);
+            not(e);
           }
         }
-        const now = known.get(w.id);
+        if (slow.length) yield Promise.all(slow);
+        for (const [id, q] of [...todo]) {
+          const where = json(q.where);
+          // (the one that was to count them failed: once more)
+          if (!totals.has(where)) continue;
+          known.get(id)!.total = totals.get(where)!;
+          todo.delete(id);
+        }
+      }
+      for (const s of this.sessions) {
+        const w = s.windows.get(T.list),
+          now = w && known.get(w.id);
         if (!now) continue;
         const ops = changes([T.list], T.key, w.rows, now.rows);
         if (T.total && now.total !== w.total) ops.push(["=", [T.total], now.total]);

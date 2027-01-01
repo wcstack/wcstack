@@ -12,11 +12,16 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 - `$remote`, `@wcstack/sync`: a shared list of objects needs the name of its key's field in `$listKeys`, a list in a row too (`"items.*.parts": "id"`). Without it, or with a function there, the server does not start, and names the list. See Fixed.
 - `@wcstack/sync`: a function of `stores` that takes longer than 30 seconds is not waited for any more. Set `patience` if yours may.
+- `$remote.windows`: `find` of a store must allow several calls at once. See Changed.
 
 ### Added
 
 - `@wcstack/sync`: **`patience`, how many seconds a function of `stores` may take (30)**, and an `AbortSignal` as the last argument of each, aborted when it is over.
 - `@wcstack/state`, `@wcstack/sync`: **a rule of `access.write` gets `after`, the state as it would be after the change**, getters included: `({ after }) => after.total <= 100`. `state` is the one before it, as it was, and the README says so now: a rule about a total that read it let the change through that broke the total, and refused the one that repaired it (#1110).
+
+### Changed
+
+- `@wcstack/state`, `@wcstack/sync`: **a slow search of one page in a list of `$remote.windows` keeps nobody's change waiting any more**, and what the open pages ask is read again 8 at a time after a change, not one after another. With 40 different searches open and a `find` of 20 ms, adding a row took about 820 ms and takes about 110 ms. `find` of a store may now be called again before it has answered: up to 8 times at once for what pages ask, and 8 for what is read again (#1112).
 
 ### Fixed
 
