@@ -237,6 +237,15 @@ for (const [name, files] of Object.entries(servers)) {
   });
 }
 
+/** README のサーバーが保存したもの。無いか、書いている途中なら undefined（poll がもう一度読む）。 */
+const data = (): any => {
+  try {
+    return JSON.parse(readFileSync(join(dir, "data.json"), "utf8"));
+  } catch {
+    return undefined;
+  }
+};
+
 test("@wcstack/sync: README の state.js は、localhost ではそのまま動く", async ({ browser }) => {
   const at = `http://localhost:${PORT}`;
   await serve(servers["@wcstack/sync"](at), at);
@@ -244,7 +253,7 @@ test("@wcstack/sync: README の state.js は、localhost ではそのまま動�
   const ann = await open(browser, "ann", errors);
   await add(ann, "Milk");
   await expect(texts(ann)).toHaveText(["Milk"]);
-  await expect.poll(() => JSON.parse(readFileSync(join(dir, "data.json"), "utf8")).items.length).toBe(1);
+  await expect.poll(() => data()?.items?.length).toBe(1);
   expect(errors).toEqual([]);
 });
 
@@ -262,7 +271,7 @@ test("guard の README の例: 二人が打った文章は、どちらも失わ�
     }),
     "index.html": html(block("sync", SYNC, "installSync();"), block("state", GUARD, "<textarea")),
   });
-  const saved = (): unknown => existsSync(join(dir, "data.json")) && JSON.parse(readFileSync(join(dir, "data.json"), "utf8")).notes;
+  const saved = (): unknown => data()?.notes;
   const errors: string[] = [];
   const ann = await open(browser, "ann", errors), bob = await open(browser, "bob", errors);
   // bob が読む前に、ann の分が先に着く
@@ -274,8 +283,8 @@ test("guard の README の例: 二人が打った文章は、どちらも失わ�
   await ann.locator("textarea").pressSequentially("ann's words");
   await expect.poll(saved).toBe("ann's words");
   await bob.context().setOffline(false);
-  await expect(bob.locator("pre")).toHaveText("bob's words", { timeout: 15_000 });
-  await expect(bob.locator("textarea")).toHaveValue("ann's words");
+  await expect(bob.locator("pre")).toHaveText("ann's words", { timeout: 15_000 });
+  await expect(bob.locator("textarea")).toHaveValue("bob's words");
   await bob.click("button:has-text('Use mine')");
   await expect(ann.locator("textarea")).toHaveValue("bob's words");
   await expect(bob.locator("pre")).toHaveCount(0);
@@ -288,9 +297,28 @@ test("guard の README の例: 二人が打った文章は、どちらも失わ�
   await expect.poll(saved, { timeout: 15_000 }).toBe("ann again");
   await bob.locator("textarea").fill("bob again");
   await bob.context().setOffline(false);
-  await expect(bob.locator("pre")).toHaveText("bob again", { timeout: 15_000 });
-  await bob.click("button:has-text('Keep theirs')");
+  await expect(bob.locator("pre")).toHaveText("ann again", { timeout: 15_000 });
+  await bob.click("button:has-text('Use theirs')");
   await expect(bob.locator("pre")).toHaveCount(0);
   await expect(bob.locator("textarea")).toHaveValue("ann again");
+
+  // 尋ねられたまま、二人が同時に打ち続ける。どちらの欄にも、打ったものがそのまま残り、相手の版は今のもの
+  // （食い違いが無いところから始めると、1 字ごとに相手の字が届いて、1 つの文章を二人で打つことになり、だれも断られないことがある）
+  await stop();
+  await ann.locator("textarea").fill("ann: ");
+  await bob.context().setOffline(true);
+  await start();
+  await expect.poll(saved, { timeout: 15_000 }).toBe("ann: ");
+  await bob.locator("textarea").fill("bob: ");
+  await bob.context().setOffline(false);
+  await expect(bob.locator("pre")).toHaveText("ann: ", { timeout: 15_000 });
+  const more = ["types on and on. ".repeat(3), "goes on, too. ".repeat(3)];
+  await Promise.all([ann, bob].map((p, i) => p.locator("textarea").press("End").then(() => p.locator("textarea").pressSequentially(more[i], { delay: 20 }))));
+  await expect(ann.locator("textarea")).toHaveValue(`ann: ${more[0]}`);
+  await expect(bob.locator("textarea")).toHaveValue(`bob: ${more[1]}`);
+  await expect(bob.locator("pre")).toHaveText(`ann: ${more[0]}`);
+  await expect.poll(saved).toBe(`ann: ${more[0]}`);
+  await bob.click("button:has-text('Use mine')");
+  for (const p of [ann, bob]) await expect(p.locator("textarea")).toHaveValue(`bob: ${more[1]}`);
   expect(errors).toEqual([]);
 });

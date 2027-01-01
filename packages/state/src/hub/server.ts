@@ -17,7 +17,7 @@ import { recursion } from "../features/recursion";
 import { temporal } from "../features/temporal";
 import { raiseError } from "../parser/raiseError";
 import { explain, render } from "../diagnostics/explain";
-import { changes, clone, DECLARATION, mark, marks, merge, valueAt, type ListOp, type Op } from "../remote/doc";
+import { CHANGED, changes, clone, DECLARATION, mark, marks, merge, valueAt, type ListOp, type Op } from "../remote/doc";
 import { Replica, patternOf } from "../remote/replica";
 import { dig, plant, under } from "../remote/paths";
 import { after, commandsOf, Judge, type Access, type Command } from "./access";
@@ -778,7 +778,7 @@ export class StateHub {
       if (now[i] === was[i]) return [op];
       // (its row is gone: a remove wins)
       if (now[i] === mark(op[2]) || valueAt(base, op[1].slice(0, -1)) === undefined) return [];
-      throw new Refusal(`changed by somebody else meanwhile: ${path}`);
+      throw new Refusal(`${CHANGED}: ${path}`);
     });
   }
   /**

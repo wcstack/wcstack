@@ -4157,31 +4157,35 @@ export default {
   $remote: { url: "/sync", paths: ["notes", "items"], guard: ["notes", "items.*.text"], status: "sync" },
   $listKeys: { items: "id" },
   notes: "", items: [], sync: null,
-  get lost() { return this["sync.refused"]?.find((r) => r.path === "notes"); },
-  useMine() { this.notes = this.lost.value; this["sync.refused"] = []; },
-  useTheirs() { this["sync.refused"] = []; },
+  get lost() { return this["sync.refused"]?.find((r) => r.path === "notes" && r.theirs !== undefined); },
+  useMine() { this["sync.refused"] = []; },
+  useTheirs() { this.notes = this.lost.theirs; this["sync.refused"] = []; },
 };
 ```
 
 ```html
 <textarea data-wcs="value: notes"></textarea>
 <template data-wcs="if: lost">
-  <p>ほかの人がメモを変えました。あなたの版:</p>
-  <pre data-wcs="textContent: lost.value"></pre>
+  <p>ほかの人がメモを変えました。相手の版:</p>
+  <pre data-wcs="textContent: lost.theirs"></pre>
   <button data-wcs="onclick: useMine">自分の版にする</button>
-  <button data-wcs="onclick: useTheirs">相手の版のままにする</button>
+  <button data-wcs="onclick: useTheirs">相手の版にする</button>
 </template>
 ```
 
-- もう無い値の上に作られた変更は断られます。ページには相手のものが表示され、`sync.error` は
-  `changed by somebody else meanwhile: notes` になります。続けて打っても、自分の前の変更のせいで断られることはありません。
-- **`guard` があると、パスに書いて断られた値が、すべて `sync.refused` に残ります。** パスと理由は問いません。`{ path, keys, value }` のリストで、
-  同じ場所のものは最後の 1 つです。`path` は `$remote` と同じ書き方（`"items.*.text"`）、`keys` はその行の鍵（`["a1"]`）です。後の変更が保存されても、
-  ページが消すまで残ります。
+- もう無い値の上に作られた変更は断られ、`sync.error` は `changed by somebody else meanwhile: notes` になります。**入力欄にはその人の書いた
+  ものが残り、そのまま打ち続けられます。** 本人が選ぶまで、そこからは何も送りません。ページのほかの所は、今までどおり共有されます。続けて打っても、
+  自分の前の変更のせいで断られることはありません。
+- その場所は `sync.refused` に `{ path, keys, value, theirs }` として入ります。`value` はページが表示しているもの、`theirs` は相手のもので、どちらも
+  今のものです。`path` は `$remote` と同じ書き方（`"items.*.text"`）、`keys` はその行の鍵（`["a1"]`）です。
+- **本人が選んだら、その場所を `sync.refused` から取り除きます。** そのとき入力欄にあるものが送られ、相手のものと置き換わります。相手の版を選ぶ
+  ときは、先に `theirs` をそこへ書いてください。両方が同じになれば選ぶものは無くなり、自然に消えます。いくつかの場所を一度に書いた変更は、まとめて 1 つです。
+  どれか 1 つを取り除くと、全部を選んだことになります。
+- それまでは保存されていません。`sync.pending` に数えられ、ページを読み込み直すと無くなります。
+- **ほかの理由で断られた値も、`theirs` の無い形で `sync.refused` に残ります。** パスは問いません。`access.write` の規則や保存の失敗で断られたものと、
+  選ぶ前にほかの人がその行を消したものです。入力欄は、共有されている値に戻ります。同じ場所のものは最後の 1 つで、後の変更が保存されても、ページが消すまで残ります。
+  行の追加・削除・移動も一緒に行う変更は、断られるとこちらの形になります。
 - `this.sync.refused` ではなく `this["sync.refused"]` と読みます。`sync` だけを読む getter には、ページがリストを消したことが伝わりません。
-- **残るのは最後の値で、打った文字のすべてではありません。** 変更が断られると、入力欄は相手の文章に替わります。そのまま打ち続けると相手の
-  文章に書き足すことになり、それも断られると、前に断られたものと入れ替わります。2 人が同時に打ちそうな所では、入力欄を共有しないパスに
-  結び、書き終えたときに共有するパスへ書いてください。
 - 行の追加・削除・移動は、`guard` では断られません。規則や保存の失敗で断られたときは、`sync.error` に理由が入りますが、`sync.refused` に行は残りません。
   断られた新しい行は、ページから消えます。ほかの人が消した行に書いたものは、行と一緒に無くなります。
 - `guard` が無ければ、今までどおり後のものが残ります。チェックボックスにはそのほうが合います。2 人の `count++` が 1 になることも変わりません。

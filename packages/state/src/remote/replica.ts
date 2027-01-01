@@ -3,7 +3,7 @@ import type { Engine } from "../engine";
 import type { Pattern } from "../pattern";
 import { rowAt } from "../engine";
 import type { StateRow } from "../list";
-import { apply, clone, diff, key, merge, notJson, valueAt, type Op, type Step } from "./doc";
+import { apply, clone, diff, key, merge, notJson, same, valueAt, type Op, type Step } from "./doc";
 import { raiseError } from "../parser/raiseError";
 import { dig, Paths, plant, under, type Partial } from "./paths";
 
@@ -176,7 +176,7 @@ export class Replica {
           const a = dig(o, u.field),
             b = dig(r, u.field),
             to: Step[] = [...at, [k, r[k]], ...u.field.split(".")];
-          if (JSON.stringify(a) !== JSON.stringify(b)) ops.push(b === undefined ? ["=", to] : ["=", to, b]);
+          if (!same(a, b)) ops.push(b === undefined ? ["=", to] : ["=", to, b]);
         }
     }
   }
@@ -188,7 +188,7 @@ export class Replica {
   private field(u: Partial, r: any): void {
     const v = dig(r, u.field),
       at = v === undefined ? undefined : this.find([...u.list.split("."), [u.key, r[u.key]], ...u.field.split(".")]);
-    if (at && JSON.stringify(this.paths.strip(at.now, u.path)) !== JSON.stringify(v)) this.write(u.path, at.idx, v, at.now);
+    if (at && !same(this.paths.strip(at.now, u.path), v)) this.write(u.path, at.idx, v, at.now);
   }
   silently(fn: () => void): void {
     const was = this.quiet;
@@ -251,7 +251,7 @@ export class Replica {
       if (hit(p)) {
         const v = dig(doc, p),
           local = dig(this.engine.target, p);
-        if (JSON.stringify(this.paths.strip(local, p)) !== JSON.stringify(v)) this.write(p, this.find(p.split("."))!.idx, v, local);
+        if (!same(this.paths.strip(local, p), v)) this.write(p, this.find(p.split("."))!.idx, v, local);
       }
     for (const l of new Set(this.paths.partial.filter((u) => hit(u.list) || hit(u.path)).map((u) => u.list))) this.overlay(l, dig(doc, l));
     // (a field that had no value: `overlay` leaves what this side loaded, but this one was written by `ops`)

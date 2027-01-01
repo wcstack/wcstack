@@ -5,6 +5,7 @@
  * - misplaced / twice: 書いた値は、書いた所にだけ、一度だけ現れる（みなが同じ、では足りない: 同じ間違いにもそろう）
  * - lost / forgotten: 保存されなかった変更は、書いたページに伝わり、知らせは残る
  * - unseen / not in refused: （`guard` のとき）見ていない値の上には書かず、断られた値は `refused` に残る
+ * - torn / not theirs: 他人が先に書いた所では、選ぶまで自分の書いたものが画面に残り、その隣の相手の版は、いつも今のもの
  * - went back: 画面は、古い値に戻らない
  * - stuck / differs: 最後には落ち着き、どのページも保存されたものと同じになる
  *
@@ -59,6 +60,8 @@ export async function play(config: Config, steps: Step[], trace?: string[]): Pro
     token: string;
     place: string;
     told: boolean;
+    /** Given up by its page, which took the other one's (`choose`). */
+    left?: boolean;
   }
   const writes: Write[] = [];
   let fault = false,
@@ -270,6 +273,13 @@ export async function play(config: Config, steps: Step[], trace?: string[]): Pro
         if (l.at(-1) !== v) l.push(v);
         p.shown.set(place, l);
       }
+      for (const x of p.t.st?.refused ?? []) {
+        if (!("theirs" in x)) continue;
+        const at = x.keys[0] ?? "title",
+          now = at === "title" ? p.t.title : p.t.items.find((r: any) => r[ID] === at)?.[TEXT],
+          own = writes.filter((w) => w.page === i && w.place === at).at(-1)?.token;
+        if (now !== undefined && (now !== x.value || now !== own)) broken(`torn: page ${"AB"[i]} wrote ${own} to ${at}, shows ${now}, and is asked about ${x.value}`);
+      }
     });
   };
   const isTold = (t: string): boolean => writes.some((w) => w.token === t && w.told);
@@ -277,6 +287,21 @@ export async function play(config: Config, steps: Step[], trace?: string[]): Pro
   const wrote = (page: number, token: string, place: string): void => {
     meant.set(token, place);
     writes.push({ page, token, place, told: false });
+  };
+  /** The places where a page has to choose between what it wrote and what is there: its own (0), or theirs. */
+  const choose = (p: number, theirs: boolean): boolean => {
+    const { t, s } = pages[p],
+      open = (t.st?.refused ?? []).filter((x: any) => "theirs" in x);
+    for (const x of open) {
+      const at = x.path === "title" ? "title" : `items.${t.items.findIndex((r: any) => r[ID] === x.keys[0])}.${TEXT}`;
+      if (!theirs) base.set(x.value, x.theirs);
+      else {
+        for (const w of writes) if (w.page === p && w.place === (x.keys[0] ?? "title")) w.left = true;
+        if (!at.includes("-1")) s[at] = x.theirs;
+      }
+    }
+    if (open.length) s["st.refused"] = t.st.refused.filter((x: any) => !("theirs" in x));
+    return open.length > 0;
   };
   // ---- what a step does (false: nothing to do now)
   let telling = 0;
@@ -415,6 +440,8 @@ export async function play(config: Config, steps: Step[], trace?: string[]): Pro
       note();
       if (a < 2) changed();
     },
+    mine: (p) => choose(p, false),
+    theirs: (p) => choose(p, true),
     async wait() {
       await tick(700);
     },
@@ -428,7 +455,7 @@ export async function play(config: Config, steps: Step[], trace?: string[]): Pro
     await tick();
     look();
     say(
-      `${name}${/title|edit|add|remove|both|up|down|cut|call/.test(name) ? " " + "AB"[p] : ""}${/edit|remove|add|silent|outside|crash/.test(name) ? " " + a : ""}  ${(
+      `${name}${/title|edit|add|remove|both|up|down|cut|call|mine|theirs/.test(name) ? " " + "AB"[p] : ""}${/edit|remove|add|silent|outside|crash/.test(name) ? " " + a : ""}  ${(
         [
           ["A", pages[0].t],
           ["B", pages[1].t],
@@ -449,6 +476,12 @@ export async function play(config: Config, steps: Step[], trace?: string[]): Pro
     if (bad) break;
   }
   // ---- everything that is on its way comes through
+  const settle = async (p: number, theirs: number): Promise<boolean> => {
+    for (const x of pages[p].t.st.refused)
+      if (!fault && "theirs" in x && x.theirs !== (x.path === "title" ? db.title : db.items.find((r: any) => r[ID] === x.keys[0])?.[TEXT]))
+        broken(`not theirs: page ${"AB"[p]} is shown ${x.theirs} as the other one's of ${x.path} ${x.keys}`);
+    return one([theirs ? "theirs" : "mine", p, 0]);
+  };
   if (!bad) {
     hush = 0;
     for (const h of late.splice(0)) {
@@ -469,6 +502,8 @@ export async function play(config: Config, steps: Step[], trace?: string[]): Pro
         ["down", 1, 0],
       ] as Step[])
         any = (await one(s)) || any;
+      // (the persons choose, one way or the other)
+      for (const p of [0, 1]) if (!any && (pages[p].t.st.refused ?? []).some((x: any) => "theirs" in x)) any = await settle(p, (steps.length + i) % 2);
       if (any) calm = 0;
       else if (pages.every((p) => p.t.st.state === "live" && !p.t.st.pending) && !hub.saving() && !telling) {
         calm++;
@@ -493,12 +528,12 @@ export async function play(config: Config, steps: Step[], trace?: string[]): Pro
     if (config.guard)
       for (const w of writes) {
         const there = w.place === "title" || db.items.some((r: any) => r[ID] === w.place); // (what was typed into a row goes with the row)
-        if (w.told && !kept.has(w.token) && !"Nn".includes(w.token[0]) && w.place[0] !== "n" && there && !over(w))
+        if (w.told && !w.left && !kept.has(w.token) && !"Nn".includes(w.token[0]) && w.place[0] !== "n" && there && !over(w))
           if (!J(pages[w.page].t.st.refused).includes(`"${w.token}"`))
             broken(`not in refused: ${w.token} of page ${"AB"[w.page]}, ${J(pages[w.page].t.st.refused)}`);
       }
     for (const w of writes)
-      if (!kept.has(w.token) && !w.told && !gone(w.place) && !over(w))
+      if (!kept.has(w.token) && !w.told && !gone(w.place) && !over(w) && !w.left)
         broken(`lost: ${w.token}, written by page ${"AB"[w.page]} to ${w.place}, was never saved, and the page was not told`);
     pages.forEach((p, i) => {
       const mine = writes.filter((w) => w.page === i),
@@ -509,6 +544,7 @@ export async function play(config: Config, steps: Step[], trace?: string[]): Pro
         (config.list === "rows" || no[0].place === "title") &&
         last.includes(`"${no[0].token}"`) &&
         mine.at(-1) !== no[0] &&
+        !no[0].left &&
         p.t.st.error === null &&
         !fault
       )

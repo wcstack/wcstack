@@ -83,7 +83,8 @@
   "split/features/remote.js (beyond the core)": {
     "files": 1,
     "bytes": 16035,
-    "gzip": 5836
+    "gzip": 5836,
+    "slack": 480
   },
   "split/features/scopes.js (beyond the core)": {
     "files": 1,

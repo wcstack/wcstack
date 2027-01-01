@@ -29,6 +29,8 @@ const WEIGHTS = {
   outside: 1,
   wait: 1,
   crash: 1,
+  mine: 1,
+  theirs: 1,
 };
 const NAMES = Object.entries(WEIGHTS).flatMap(([name, n]) => Array.from({ length: n }, () => name));
 

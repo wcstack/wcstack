@@ -10,6 +10,9 @@ export type SetOp = ["=", Step[], unknown?];
 export type ListOp = ["~", Step[], string, unknown[], [after: unknown, row: any][], unknown[]?];
 export type Op = SetOp | ListOp;
 
+/** How the reason begins when a change was made on a value that is not there any more: the page keeps what it wrote (`guard`). */
+export const CHANGED = "changed by somebody else meanwhile";
+
 const FORBIDDEN = new Set(["__proto__", "prototype", "constructor"]);
 
 /** The position of a step in `v` (-1 / undefined: not there). */
@@ -83,9 +86,10 @@ export function diff(at: Step[], field: string, before: readonly unknown[], rows
   return moved ? ["~", at, field, del, put, now] : ["~", at, field, del, put];
 }
 
+export const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+
 /** The operations from the rows (or the value) a place had to what it has now: a row that stayed is changed field by field. */
 export function changes(at: Step[], field: string | undefined, was: any, now: any): Op[] {
-  const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
   if (!field || !Array.isArray(was) || !Array.isArray(now)) return same(was, now) ? [] : now === undefined ? [["=", at]] : [["=", at, now]];
   const ops: Op[] = [],
     op = diff(
