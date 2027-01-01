@@ -194,6 +194,64 @@ describe("変更の判断", () => {
   });
 });
 
+describe("変更の前と後（state・after）", () => {
+  const parts = (rule: any): any => open({
+    $remote: { paths: ["items", "!items.*.mine", "note"] }, items: [{ id: "a", n: 40, mine: 1, cost: 2 }, { id: "b", n: 40, mine: 1, cost: 3 }], limit: 100,
+    get total() { return (this as any).$getAll("items.*.n", []).reduce((x: number, y: number) => x + y, 0); },
+    get "items.*.price"() { return (this as any)["items.*.n"] * (this as any)["items.*.cost"]; },
+    get prices() { return (this as any).$getAll("items.*.price", []); },
+  }, { shape: (t: any) => ({ items: t.list({ id: t.text(9), n: t.integer() }, 9), note: t.text(40) }), write: { items: rule, note: rule } });
+  const n = (id: string, v: number): any => ["=", ["items", ["id", id], "n"], v];
+  const add = (id: string, v: number): any => ["~", ["items"], "id", [], [[null, { id, n: v }]]];
+
+  it("合計は変更の後で確かめられる: 超える変更は断り、戻す変更は通す。1 つの変更の中のものは、全部あわせて見る", () => {
+    const { h, push } = parts(({ after }: any) => after.total <= after.limit || "over");
+    const total = (): number => h.read((s: any) => s.total);
+    expect(push(n("a", 90))).toEqual({ ok: false, reason: "over" });
+    expect(push(n("a", 60), n("b", 60))).toEqual({ ok: false, reason: "over" });
+    expect(push(add("c", 21))).toEqual({ ok: false, reason: "over" });
+    expect(total()).toBe(80);
+    expect(push(n("a", 90), n("b", 10))).toEqual({ ok: true });
+    h.write((s: any) => { s["items.0.n"] = 300; });
+    expect(push(n("a", 20))).toEqual({ ok: true });
+    expect(push(["~", ["items"], "id", ["a"], []])).toEqual({ ok: true });
+    expect(total()).toBe(10);
+  });
+  it("state は前のまま: 持ち主を自分に書き換える変更で、自分を通すことはできない。after に書いても、何も変わらない", () => {
+    const seen: any[] = [];
+    const { h, push } = parts(({ state, after }: any) => {
+      seen.push([state.total, after.total, state.prices, after.prices, after.items.map((r: any) => r.mine), after.note]);
+      after.note = "by a rule";
+      return state.note === "";
+    });
+    expect(push(n("b", 50), add("c", 1), ["=", ["note"], "me"])).toEqual({ ok: true });
+    // (the server's own fields are there, of a row that is new none; asked once for each place, of one and the same state)
+    expect(seen[0]).toEqual([80, 91, [80, 120], [NaN, 80, 150], [undefined, 1, 1], "me"]);
+    expect(h.current()).toMatchObject({ note: "me", items: [{ id: "c", n: 1 }, { id: "a", n: 40 }, { id: "b", n: 50 }] });
+    expect(push(["=", ["note"], "x"]).ok).toBe(false);
+  });
+  it("after は 1 つの変更に 1 つで、どの規則にも同じものを渡す", () => {
+    const seen: any[] = [], { push } = parts(({ after }: any) => seen.push(after) > 0);
+    push(n("a", 1), n("b", 2));
+    push(n("a", 3));
+    expect(seen.length).toBe(3);
+    expect([seen[0] === seen[1], seen[1] === seen[2]]).toEqual([true, false]);
+  });
+  it("一部の項目だけの共有と、表のそばでも読める。表の行は、state にも after にも無い", () => {
+    const rule = ({ after }: any): any => after.done <= 1 || "one at a time";
+    const some = open({ $remote: { paths: ["rows.*.done"] }, $listKeys: { rows: "id" }, rows: [{ id: "a", done: true, name: "A" }, { id: "b", name: "B" }], get done() { return (this as any).rows.filter((r: any) => r.done && r.name).length; } }, {
+      shape: (t: any) => ({ rows: t.list({ id: t.id(), done: t.maybe(t.flag()) }) }), write: { "rows.*.done": rule },
+    });
+    const done = (id: string, v: boolean): any => ["=", ["rows", ["id", id], "done"], v];
+    expect(some.push(done("b", true))).toEqual({ ok: false, reason: "one at a time" });
+    expect(some.push(done("a", false), done("b", true))).toEqual({ ok: true });
+    const seen: any[] = [], { h, push } = table({}, { write: { items: ({ state, after }: any) => { seen.push([state.items.length, after.items.length, after.note]); return true; }, note: true } });
+    h.bind(new Rows(disk("a")), { rows: "items" });
+    expect(push(set("a", "x"), ["=", ["note"], "n"])).toEqual({ ok: true });
+    expect(seen).toEqual([[0, 0, "n"]]);
+  });
+});
+
 describe("サーバーのコードの変更（write・コマンド）", () => {
   it("write は保存できてから返る。断られると、その間に書いたものは元に戻る", async () => {
     const { h, got } = open();

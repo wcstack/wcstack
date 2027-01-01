@@ -782,7 +782,21 @@ export class StateHub {
         if (most !== undefined && Array.isArray(rows) && rows.length > most && rows.length > (Array.isArray(had) ? had.length : 0))
           return `more than ${most}: ${path}`;
       }
-    return this.judge.judge(base, doc, user, this.engine.proxy) ?? does;
+    let then: Engine | null = null;
+    return this.judge.judge(base, doc, user, this.engine.proxy, () => (then ??= this.with(doc)).proxy) ?? does;
+  }
+  /** An engine of its own with the state as it is once `doc` is the shared part. (A table's rows are in none.) */
+  private with(doc: any): Engine {
+    const target = copyState(this.engine.target),
+      paths = this.rep.paths;
+    // (with the server's own fields of what is there)
+    const put = (o: any, p: string, v: unknown, path: string): void => plant(o, p, paths.graft(clone(v), dig(o, p), path));
+    for (const p of paths.fixed) if (!this.windowed.has(p)) put(target, p, dig(doc, p), p);
+    for (const u of paths.partial) {
+      const rows = new Map((dig(doc, u.list) ?? []).map((r: any) => [r[u.key], r]));
+      for (const r of dig(target, u.list) ?? []) if (rows.has(r[u.key])) put(r, u.field, dig(rows.get(r[u.key]), u.field), u.path);
+    }
+    return new Engine(target, new DirtyStrategy());
   }
   private call(s: StateSession, { name, args }: Call): unknown {
     const c = this.commands.get(name)!;

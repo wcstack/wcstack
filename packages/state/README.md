@@ -4073,6 +4073,28 @@ server.on("upgrade", async (req, socket, head) => {
 - **`write` says who may change what**, by path; the longest rule decides, and without a rule a path is
   read-only. Only `true` allows, and a string is the reason the user sees. For the rows of a list a rule may be
   `{ add, change, remove, move }`. A rule is asked about what a change does, not about what the page calls it.
+
+  | A rule gets | |
+  |---|---|
+  | `user` | Who asks |
+  | `kind`, `path` | `add`, `change`, `remove` or `move`, and where: `"items.*.done"` |
+  | `was`, `value` | What was there, and what would be |
+  | `row`, `next` | The whole row before and after, for a path in a list. A new row has no `row`, a removed one no `next` |
+  | `state` | The whole state **before** the change, getters included |
+  | `after` | Since 5.7 (not released yet): the same as it would be **after** all of the change |
+
+  Ask `state` who may do it, and `after` what has to hold then. A rule about a total that reads `state` lets through the change
+  that breaks it, and refuses the one that repairs it:
+
+  ```js
+  write: {
+    // get total() { … } in state.js adds up parts.*.share
+    "parts.*": ({ user, state, after }) => state.owner === user.id && (after.total <= 100 || "The total is over 100"),
+  }
+  ```
+
+  Only the longest rule is asked: one for `"parts.*.share"` beside this has to look at the total too. The rows of a `windows` list
+  are in neither. `after` is made when a rule reads it, from a copy of the state, so a large state makes it slower.
 - **A change is saved first and sent after.** `static stores` names the method that keeps a value. When it
   throws, the change is undone and only the page that asked is told; the `reason` of what it throws is shown to
   that user. A path with no store lives in this process only: `hub.loose(boundPaths)` lists them.
