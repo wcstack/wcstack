@@ -63,6 +63,7 @@
     "@types/node": "^25.5.0",
     "@types/ws": "^8.18.0",
     "@vitest/coverage-v8": "^4.0.15",
+    "fast-check": "^4.11.1",
     "oxlint": "^1.99.0",
     "rimraf": "^6.0.1",
     "rollup": "^4.22.4",

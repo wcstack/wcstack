@@ -45,7 +45,7 @@ const NAMES = `
   activate deactivate startAll abortAll stopAll consume watch stream hit expr pos started level headAt dispatch fail invoke
   head lead tail touched posted sharing track drop single nested peek inner outer hits synth watches eachRow settle restart skip
   literals members watchIndex root lenient built rerun pinned dead markup loose sweep prune reads dropDependent unlink relative
-  later connect cssStates phase
+  later connect cssStates phase touchedAt agreed missed silently overlay graft
 `.trim().split(/\s+/);
 
 export const MANGLE_PROPS = new RegExp(`^(?:${NAMES.join("|")})$`);

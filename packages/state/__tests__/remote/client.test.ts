@@ -190,6 +190,22 @@ describe("つながっている間", () => {
     expect(await write("note", "m")).toBeNull();
   });
 
+  it("断られた理由は、一覧にほかの行を足しても、断られたものの一部だけが通っても残る", async () => {
+    wire.hub = serve(disk("a", "b"), (put) => put.some((x) => x.row.text === "bad"));
+    const p = page(), why = "not saved: constraint";
+    await live(p);
+    const change = async (f: (s: any) => void): Promise<unknown> => { f(p.s); p.drain(); await live(p); return p.s.sync.error; };
+    expect(await change((s) => { s["items.0.text"] = "bad"; })).toBe(why);
+    expect(await change((s) => { s.items = [...s.items, { id: "c", text: "c" }]; })).toBe(why);
+    expect(await change((s) => { s.items = s.items.filter((r: any) => r.id !== "b"); })).toBe(why);
+    expect(await change((s) => { s.items = s.items.filter((r: any) => r.id !== "a"); })).toBeNull();
+    expect(await change((s) => { s["items.0.text"] = "bad"; s.note = "x"; })).toBe(why);
+    expect(await change((s) => { s.note = "y"; })).toBe(why);
+    expect(await change((s) => { s["items.0.text"] = "good"; })).toBeNull();
+    expect(await change((s) => { s.items = [...s.items, { id: "d", text: "bad" }]; })).toBe(why);
+    expect(await change((s) => { s.items = [...s.items, { id: "e", text: "e" }]; })).toBeNull();
+  });
+
   it("平文の HTTP のページ（crypto.randomUUID が無い）でも動く", async () => {
     wire.hub = serve(disk("a"));
     vi.stubGlobal("crypto", { getRandomValues: (a: Uint32Array) => a.fill(4294967295) });

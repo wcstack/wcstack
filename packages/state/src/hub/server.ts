@@ -1078,7 +1078,6 @@ export class StateHub {
             if (!isStore(T) || T.saveRows) {
               saved.delete(T);
               yield* this.undo(T, undo);
-              if (isStore(T)) this.reload(T, T.read());
             }
           if (isStore(at)) {
             if ("value" in e) {
@@ -1176,6 +1175,8 @@ export class StateHub {
       try {
         const r = undo();
         if (isPromise(r)) yield r;
+        // (it may have been read, and said, while this job's own value was in it)
+        if (isStore(st)) this.reload(st, st.read());
         return;
       } catch (x: any) {
         console.error(x);

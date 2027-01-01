@@ -4156,7 +4156,8 @@ bootstrapState();
   server count: a method in `commands`, called with `$remoteCall`.
 - Since 5.6, a value that is written again before the last write of it was answered waits for that answer,
   and only its latest state is sent: a text that is typed is not one save for each key. `sync.error` stays until a change at the same place
-  is saved, or until the page takes it away: `this["sync.error"] = null`.
+  is saved, or until the page takes it away: `this["sync.error"] = null`. It has one reason, the last one. Since 5.7 (not released yet) a
+  row added to the list, or a save of only a part of what was refused, does not take it away.
 - **Who the user is, and the `Origin` of the connection, are checked by your server** before `hub.session(user)`.
   `session.renew(user)` gives a session new claims, and `hub.disconnect((user) => …)` ends sessions.
 - One hub is one shared state: make one per room, document or person. It runs in one process.
