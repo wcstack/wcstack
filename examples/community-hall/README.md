@@ -52,7 +52,8 @@ Test hooks: `?delay=<ms>` on `/api/*` and fragments, `POST /api/_test/fail {path
   and comment bindings (`<!--@@: … -->`) only — so CMS braces never meet wcstack's, and an event title containing `{{`
   is just text.
 - **Back / Forward** come from the server (`hx-history="false"`): htmx's snapshot would hold the already-rendered DOM,
-  which cannot be bound again (`[wcs/rendered-copy]`).
+  which cannot be bound again (`[wcs/rendered-copy]`). Pressed twice, only the last request may answer (`hall.js`): htmx
+  lets the earlier one go on, and the page answered last would stay under the other one's URL.
 
 ## The partner snippet (予約ウィジェット)
 
