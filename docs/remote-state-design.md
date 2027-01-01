@@ -29,6 +29,8 @@ can carry it, and so can 20 lines over a WebSocket.
 The hub does one job at a time, in the order they came:
 
 1. **Judge.** The rules see the shared part before and after. What a page calls its operation is not looked at.
+   `state` is the whole state before the change and `after` (since 5.7) the one after it, getters included. Both are needed: a permission read
+   from `after` could be given by the change itself (`owner` set to oneself), and a total read from `state` is the old one.
 2. **Save.** Every store the change touches is given the new value or rows. If one refuses, those before it are taken back.
 3. **Send.** The change gets the next number (`rev`), goes to every session, and only now to the other Cores bound to the hub.
 

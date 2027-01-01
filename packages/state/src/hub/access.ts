@@ -24,7 +24,10 @@ export interface Asked {
   next: any;
   was: unknown;
   value: unknown;
+  /** The server's state before the change, getters and its own fields included: who may do it is asked of this one. */
   state: any;
+  /** ... and as it would be after the whole change: for what has to hold then (a total, a number of rows). */
+  after: any;
 }
 export type Check<A> = boolean | ((a: A) => unknown);
 export type Rule = Check<Asked> | { [K in Kind]?: Check<Asked> };
@@ -110,8 +113,8 @@ export class Judge {
       }
     }
   }
-  /** Why `user` may not turn `before` into `next`, or undefined. */
-  judge(before: any, next: any, user: any, state: any): string | undefined {
+  /** Why `user` may not turn `before` into `next`, or undefined. `later`: the state with `next` in it, made for a rule that reads it. */
+  judge(before: any, next: any, user: any, state: any, later: () => any): string | undefined {
     const rows: [any, any][] = [];
     const ask = (path: string, kind: Kind, was: unknown, value: unknown): string | undefined => {
       const found = this.rules.find(([p]) => under(path, p));
@@ -130,6 +133,9 @@ export class Judge {
         "was": this.guard(path, was),
         "value": this.guard(path, value),
         "state": state,
+        get "after"() {
+          return later();
+        },
       });
       if (v !== true) return v || `refused: ${path}`;
       if (kind === "add")
