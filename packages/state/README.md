@@ -4178,31 +4178,35 @@ export default {
   $remote: { url: "/sync", paths: ["notes", "items"], guard: ["notes", "items.*.text"], status: "sync" },
   $listKeys: { items: "id" },
   notes: "", items: [], sync: null,
-  get lost() { return this["sync.refused"]?.find((r) => r.path === "notes"); },
-  useMine() { this.notes = this.lost.value; this["sync.refused"] = []; },
-  useTheirs() { this["sync.refused"] = []; },
+  get lost() { return this["sync.refused"]?.find((r) => r.path === "notes" && r.theirs !== undefined); },
+  useMine() { this["sync.refused"] = []; },
+  useTheirs() { this.notes = this.lost.theirs; this["sync.refused"] = []; },
 };
 ```
 
 ```html
 <textarea data-wcs="value: notes"></textarea>
 <template data-wcs="if: lost">
-  <p>Somebody else changed the notes. Yours was:</p>
-  <pre data-wcs="textContent: lost.value"></pre>
+  <p>Somebody else changed the notes. Theirs is:</p>
+  <pre data-wcs="textContent: lost.theirs"></pre>
   <button data-wcs="onclick: useMine">Use mine</button>
-  <button data-wcs="onclick: useTheirs">Keep theirs</button>
+  <button data-wcs="onclick: useTheirs">Use theirs</button>
 </template>
 ```
 
-- The change made on a value that is not there any more is refused: the page shows the other one's, and `sync.error` says
-  `changed by somebody else meanwhile: notes`. Typing on does not refuse a page's own changes.
-- **With `guard`, `sync.refused` has every value that was written to a path and refused**, at any path and for any reason: a list of
-  `{ path, keys, value }`, the last of each place. `path` is as in `$remote` (`"items.*.text"`), `keys` are the keys of its rows
-  (`["a1"]`). It stays until the page takes it away, also when a later change is saved.
+- A change made on a value that is not there any more is refused, and `sync.error` says
+  `changed by somebody else meanwhile: notes`. **The field keeps what this person wrote, and typing goes on into it.** Nothing is sent
+  from there until the person chooses; the rest of the page goes on being shared. Typing on does not refuse a page's own changes.
+- The place is in `sync.refused`, as `{ path, keys, value, theirs }`: `value` is what the page shows there, `theirs` what the others
+  have, both as they are now. `path` is as in `$remote` (`"items.*.text"`), `keys` are the keys of its rows (`["a1"]`).
+- **Take the place out of `sync.refused` when the person has chosen.** What the field shows then is sent, and replaces the others'.
+  So to take theirs, write `theirs` there first. Once both are the same there is nothing to choose, and it goes by itself. A change
+  of several places is chosen as one: taking one of them out chooses for all.
+- Until then it is not saved: it counts in `sync.pending`, and is gone when the page is loaded again.
+- **A value refused for another reason is in `sync.refused` too, without `theirs`**, at any path: a rule of `access.write` or a failed save, or
+  a place whose row somebody removed before the person chose. The field shows the agreed value again. The last of each place stays there until the page takes it away, also
+  when a later change is saved. The same goes for a change that also adds, removes or moves rows.
 - Read `this["sync.refused"]`, not `this.sync.refused`: a getter that reads only `sync` does not hear that the page took the list away.
-- **It keeps the last value, not every keystroke.** Once a change is refused the field shows the other one's text. Who goes on typing
-  types into that, and if this is refused too, it takes the place of what was refused before. When both are likely to type at the
-  same moment, bind the field to a path that is not shared, and write it to the shared one when the person is done.
 - Adding, removing and moving rows is not refused by `guard`. When a rule or a failed save refuses it, `sync.error` says so, but
   `sync.refused` does not have the row: a new row that was refused is gone from the page. What is typed into a row somebody else removed goes with the row.
 - Without `guard` nothing changes: the later one stays. That is right for a checkbox, and `count++` of two people is still one.

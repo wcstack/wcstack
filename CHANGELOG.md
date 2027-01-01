@@ -18,7 +18,7 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 - `@wcstack/sync`: **`patience`, how many seconds a function of `stores` may take (30)**, and an `AbortSignal` as the last argument of each, aborted when it is over.
 - `@wcstack/state`, `@wcstack/sync`: **a rule of `access.write` gets `after`, the state as it would be after the change**, getters included: `({ after }) => after.total <= 100`. `state` is the one before it, as it was, and the README says so now: a rule about a total that read it let the change through that broke the total, and refused the one that repaired it (#1110).
-- `@wcstack/state`, `@wcstack/sync`: **`$remote.guard` names the paths where two people's edits must not overwrite each other in silence.** A change made on a value that is not there any more is refused, and the value stays in `refused` of `$remote.status` until the page takes it away. Without `guard` the later one stays, as before (#1113).
+- `@wcstack/state`, `@wcstack/sync`: **`$remote.guard` names the paths where two people's edits must not overwrite each other in silence.** A change made on a value that is not there any more is refused. The page keeps showing what its person wrote, and typing goes on; `refused` of `$remote.status` has both versions, and nothing is sent from there until one is chosen. Without `guard` the later one stays, as before (#1113).
 
 ### Changed
 
@@ -37,7 +37,7 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 - `@wcstack/state`: [define-state.md](./packages/state/docs/define-state.md) shows how a state file that cannot import anything gets `defineState`'s types: a local function that returns what it is given, typed in a comment.
 - `$remote`: the [design document](./docs/remote-state-design.md#9-lineage) names what came before it, and what differs (#1114).
 - `$remote`: **the README's own server for `createStateHub` stopped when somebody signed in sent a message that is not JSON, or one over 1 MiB.** If you copied it (5.5, 5.6), take the two `on("error")` lines and the checked `JSON.parse` from it. `@wcstack/sync` was not affected.
-- `$remote`: the types of `shape` are listed, and what `sync.refused` does not keep is said.
+- `$remote`: the types of `shape` are listed.
 
 ## [5.6.0] — 2027-01-01
 

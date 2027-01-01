@@ -274,8 +274,8 @@ test("guard の README の例: 二人が打った文章は、どちらも失わ�
   await ann.locator("textarea").pressSequentially("ann's words");
   await expect.poll(saved).toBe("ann's words");
   await bob.context().setOffline(false);
-  await expect(bob.locator("pre")).toHaveText("bob's words", { timeout: 15_000 });
-  await expect(bob.locator("textarea")).toHaveValue("ann's words");
+  await expect(bob.locator("pre")).toHaveText("ann's words", { timeout: 15_000 });
+  await expect(bob.locator("textarea")).toHaveValue("bob's words");
   await bob.click("button:has-text('Use mine')");
   await expect(ann.locator("textarea")).toHaveValue("bob's words");
   await expect(bob.locator("pre")).toHaveCount(0);
@@ -288,9 +288,22 @@ test("guard の README の例: 二人が打った文章は、どちらも失わ�
   await expect.poll(saved, { timeout: 15_000 }).toBe("ann again");
   await bob.locator("textarea").fill("bob again");
   await bob.context().setOffline(false);
-  await expect(bob.locator("pre")).toHaveText("bob again", { timeout: 15_000 });
-  await bob.click("button:has-text('Keep theirs')");
+  await expect(bob.locator("pre")).toHaveText("ann again", { timeout: 15_000 });
+  await bob.click("button:has-text('Use theirs')");
   await expect(bob.locator("pre")).toHaveCount(0);
   await expect(bob.locator("textarea")).toHaveValue("ann again");
+
+  // 二人が同時に打ち続ける。どちらの欄にも、打ったものがそのまま残り、選ぶのは一方だけ
+  const typed = ["ann types on and on, ".repeat(3), "bob types on and on, ".repeat(3)];
+  for (const p of [ann, bob]) await p.locator("textarea").fill("");
+  await expect.poll(saved).toBe("");
+  await Promise.all([ann, bob].map((p, i) => p.locator("textarea").pressSequentially(typed[i], { delay: 20 })));
+  for (const [i, p] of [ann, bob].entries()) await expect(p.locator("textarea")).toHaveValue(typed[i]);
+  await expect.poll(async () => [await ann.locator("pre").count(), await bob.locator("pre").count()].sort()).toEqual([0, 1]);
+  const [asked, mine, theirs] = (await bob.locator("pre").count()) ? [bob, typed[1], typed[0]] : [ann, typed[0], typed[1]];
+  await expect(asked.locator("pre")).toHaveText(theirs);
+  await expect.poll(saved).toBe(theirs);
+  await asked.click("button:has-text('Use mine')");
+  for (const p of [ann, bob]) await expect(p.locator("textarea")).toHaveValue(mine);
   expect(errors).toEqual([]);
 });

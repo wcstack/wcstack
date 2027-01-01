@@ -5,14 +5,14 @@
  *
  * - The page writes as it always does. What it wrote is shown at once and sent; refused, it is put back, with the reason in
  *   `status`. What others wrote is written into this page's state as its own code would. With `guard`, a change there is refused
- *   when somebody else wrote meanwhile, and `status` keeps what was refused.
+ *   when somebody else wrote meanwhile: the page goes on showing its own, and sends it no more until the person has chosen.
  * - The connection is given by the page, `installRemote(connect)`: the client of @wc-bindable/remote, or any other that calls a
  *   Core's commands and hears its events. The add-on itself has no dependency.
  */
 import type { Engine } from "../engine";
 import { chain, first, hooks, known, requireFeature, type Feature } from "../hooks";
 import { raiseError } from "../parser/raiseError";
-import { apply, clone, DECLARATION, marks, type Op } from "../remote/doc";
+import { apply, CHANGED, clone, DECLARATION, marks, same, type Op, valueAt } from "../remote/doc";
 export { DECLARATION } from "../remote/doc";
 import { patternOf, Replica } from "../remote/replica";
 
@@ -29,6 +29,8 @@ interface Entry {
   ops: Op[];
   was: string[];
   sent: string | null;
+  /** Refused, for somebody else wrote there (`guard`): on the page, not sent, until `refused` in `status` names it no more. */
+  held?: boolean;
 }
 /** What `error` is about when it is the connection. (No place: those begin with a quote or a bracket.) */
 const OPEN = "open ";
@@ -49,7 +51,13 @@ const places = (ops: readonly Op[]): string[] =>
   });
 /** Whether `b` writes over all that `a` wrote, and nothing else: values at the same places. */
 const over = (a: readonly Op[], b: readonly Op[]): boolean =>
-  [...a, ...b].every((o) => o[0] === "=") && JSON.stringify(places(a)) === JSON.stringify(places(b));
+  [...a, ...b].every((o) => o[0] === "=") && same(places(a), places(b));
+
+/** A value, for `refused` in `status`; and its place there. */
+const item = (o: Op): any => ({ "path": patternOf(o[1]), "keys": o[1].filter(Array.isArray).map((s: any) => s[1]), "value": o[2] });
+/** What was written since, at the places of `e`. */
+const put = (e: Entry, ops: readonly Op[]): void => void (e.ops = e.ops.map((o) => ops.findLast((p) => p[0] === "=" && same(o[1], p[1])) ?? o));
+const spot = (x: any): string => JSON.stringify([x["path"], x["keys"]]);
 
 class Client {
   private link: Link | null = null;
@@ -132,10 +140,16 @@ class Client {
           "error": error === undefined ? (had?.["error"] ?? null) : error,
           "user": this.user,
           "loading": this.loading > 0,
-          ...(this.decl["guard"] && { 
+          ...(this.decl["guard"] && {
             // (what the page has not taken away, and what came since: the last of each place)
             "refused": [
-              ...new Map([...(had?.["refused"] ?? []), ...this.gone.splice(0)].map((x) => [JSON.stringify([x["path"], x["keys"]]), x])).values(),
+              ...new Map(
+                [
+                  ...(had?.["refused"] ?? []).filter((x: any) => !("theirs" in x)),
+                  ...this.gone.splice(0),
+                  ...this.pending.flatMap((e) => (e.held ? e.ops.map((o) => ({ ...item(o), "theirs": valueAt(this.rep.agreed, o[1]) })) : [])),
+                ].map((x) => [spot(x), x]),
+              ).values(),
             ],
           }),
         };
@@ -178,15 +192,15 @@ class Client {
         this.retry = 0;
         this.run = r["run"];
         this.rev = r["rev"];
-        const done = this.pending.filter((e) => e.seq <= r["acked"]);
+        const done = this.pending.filter((e) => !e.held && e.seq <= r["acked"]);
         if (this.missed) this.fail(...this.missed);
         this.missed = null;
         this.well([OPEN, ...places(done.flatMap((e) => e.ops))]);
         for (const [n, why] of (r["refused"] as [number, string][] | undefined) ?? []) {
           const e = done.find((e) => e.seq === n);
-          if (e) this.fail(why, this.lost(e));
+          if (e && !this.hold(e, why)) this.fail(why, this.lost(e));
         }
-        this.pending = this.pending.filter((e) => e.seq > r["acked"]);
+        this.pending = this.pending.filter((e) => e.held || e.seq > r["acked"]);
         // (it does not know this page any more, so it may have what was sent: `push` says what it was made on)
         if (r["acked"] === null) for (const e of this.pending) if (e.sent !== null) e.sent = "";
         if (r["patches"]) {
@@ -207,7 +221,7 @@ class Client {
         for (const w of this.windows) w.last = null;
         this.loading = 0;
         this.look();
-        for (const e of this.pending) this.push(e);
+        for (const e of this.pending) if (!e.held) this.push(e);
         this.status();
       },
       (e) => {
@@ -222,7 +236,8 @@ class Client {
   private readonly view = (): any => {
     if (this.pending.length === 0) return this.rep.agreed;
     const doc = clone(this.rep.agreed);
-    for (const { ops } of this.pending) for (const op of ops) apply(doc, op);
+    // (what is held is on top: it has what was typed last)
+    for (const held of [undefined, true]) for (const e of this.pending) if (e.held === held) for (const op of e.ops) apply(doc, op);
     return doc;
   };
   /** Asks for other rows when a window's query is another one. */
@@ -265,20 +280,58 @@ class Client {
   }
   flush(): void {
     this.look();
-    const ops = this.rep.collect(this.view);
-    if (ops.length === 0) return;
+    // (what is typed where the person has to choose goes on there)
+    const held = this.pending.filter((e) => e.held),
+      all = this.rep.collect(this.view),
+      ops = all.filter((op) => {
+        const e = held.find((e) => e.ops.some((o) => same(o[1], op[1])));
+        if (e) put(e, [op]);
+        return !e;
+      });
+    if (held.length) this.chosen(held);
+    if (ops.length === 0) return all.length ? this.status() : undefined;
     const last = this.pending.at(-1);
     // (a text while it is typed: what was not sent yet is not worth a save of its own)
     if (last?.sent === null && over(last.ops, ops)) last.ops = ops;
     else {
       // (one after another, as they were made)
       this.release();
-      const entry: Entry = { seq: ++this.seq, ops, was: marks(this.view(), ops), sent: null },
-        waits = this.pending.some((e) => over(e.ops, ops));
-      this.pending.push(entry);
-      if (this.live && !waits) this.push(entry);
+      this.add(ops);
     }
     this.status();
+  }
+  /**
+   * Who takes a place out of `refused` has chosen: what the page shows there is sent now, on top of what the others wrote. Where both
+   * wrote the same there is nothing to choose.
+   */
+  private chosen(held: Entry[]): void {
+    const left = (this.engine.target[this.decl["status"]]?.["refused"] ?? []).map(spot),
+      agreed = (o: Op, n?: number): unknown => valueAt(this.rep.agreed, o[1].slice(0, n));
+    for (const e of held) {
+      const ops = e.ops.filter((o) => !same(o[2], agreed(o))),
+        gone = e.ops.some((o) => agreed(o, -1) === undefined);
+      if (!gone && ops.length && e.ops.every((o) => left.includes(spot(item(o))))) continue;
+      this.drop(e);
+      if (gone) {
+        // (its row is gone, and with it where to choose: what was written is still in `refused`)
+        this.lost(e);
+        this.status();
+        continue;
+      }
+      // (what is on its way there and has no answer yet is settled, too)
+      for (const p of this.pending) put(p, e.ops);
+      if (ops.length) this.add(ops);
+      else this.well(places(e.ops));
+    }
+  }
+  private drop(e: Entry): void {
+    this.pending = this.pending.filter((p) => p !== e);
+  }
+  private add(ops: Op[]): void {
+    const waits = this.pending.some((e) => over(e.ops, ops)),
+      entry: Entry = { seq: ++this.seq, ops, was: marks(this.view(), ops), sent: null };
+    this.pending.push(entry);
+    if (this.live && !waits) this.push(entry);
   }
   /** Sends the change that waits for the answer to one it writes over: nothing else is ever behind it. */
   private readonly release = (): void => {
@@ -316,14 +369,33 @@ class Client {
   private lost(e: Entry): string[] {
     for (const o of e.ops)
       if (o[0] === "=")
-        this.gone.push({ "path": patternOf(o[1]), "keys": o[1].filter(Array.isArray).map((s: any) => s[1]), "value": o[2] });
+        this.gone.push(item(o));
     for (const p of this.pending) if (over(e.ops, p.ops)) p.was = e.was;
     return places(e.ops);
+  }
+  /** Somebody else wrote there first: whoever types here is not interrupted, and chooses. */
+  private hold(e: Entry, why: string): boolean {
+    if (!this.decl["guard"] || !why.startsWith(CHANGED) || e.ops.some((o) => o[0] !== "=")) return false;
+    // (what was written there since is what the page shows; one that waits goes no further)
+    for (const p of this.pending.slice(this.pending.indexOf(e) + 1))
+      if (!p.held) {
+        put(e, p.ops);
+        if (p.sent === null && over(e.ops, p.ops)) this.drop(p);
+      }
+    // (not what is asked about already)
+    const ops = e.ops.filter((o) => !this.pending.some((p) => p.held && p.ops.some((q) => same(q[1], o[1]))));
+    if (ops.length) {
+      e.ops = ops;
+      e.held = true;
+      this.fail(why, places(ops));
+    } else this.drop(e);
+    return true;
   }
   /** This page goes back to what is agreed, with its other changes kept. */
   private refused(entry: Entry, why: string): void {
     if (!this.pending.includes(entry)) return;
-    this.pending = this.pending.filter((e) => e !== entry);
+    if (this.hold(entry, why)) return this.status();
+    this.drop(entry);
     const about = this.lost(entry);
     this.rep.show(this.view(), entry.ops);
     this.next();
@@ -345,7 +417,8 @@ class Client {
     if (!("ops" in p)) {
       this.flush();
       this.rep.agree(win);
-      return this.rep.show(this.view(), win);
+      this.rep.show(this.view(), win);
+      return this.status();
     }
     if (p["rev"] <= this.rev) return;
     if (p["rev"] !== this.rev + 1) return this.open(this.link!);
@@ -358,11 +431,15 @@ class Client {
       const mine = this.pending.filter((e) => e.seq === p["seq"]).flatMap((e) => e.ops);
       this.pending = this.pending.filter((e) => e.seq !== p["seq"]);
       // (a row it added may be on another page of the table, or in another place, and one it changed no longer in the query)
-      if (this.windows.length || JSON.stringify(mine) !== JSON.stringify(ops)) this.rep.show(this.view(), [...mine, ...ops, ...win]);
+      if (this.windows.length || !same(mine, ops)) this.rep.show(this.view(), [...mine, ...ops, ...win]);
       this.next();
       this.well(places(mine));
     } else if (this.pending.length === 0) for (const op of [...ops, ...win]) this.rep.play(op);
-    else this.rep.show(this.view(), [...ops, ...win]);
+    else {
+      this.rep.show(this.view(), [...ops, ...win]);
+      // (what they wrote, beside what is held)
+      this.status();
+    }
   }
   /** A method of the state, run by the server on its copy. What was written before the call is there first. */
   async call(name: string, args: unknown[]): Promise<unknown> {
