@@ -46,7 +46,7 @@ abstract class Type<V = unknown> {
     return this;
   }
 }
-class Scalar<V = unknown> extends Type<V> {
+class Scalar extends Type<any> {
   constructor(
     private readonly what: string,
     private readonly is: (v: unknown) => boolean,
@@ -61,7 +61,7 @@ class Scalar<V = unknown> extends Type<V> {
     return this.is(v) ? v : (lost(path), NOTHING);
   }
 }
-class Maybe extends Type {
+class Maybe extends Type<any> {
   override readonly nullable = true;
   constructor(private readonly type: Type) {
     super();
@@ -79,7 +79,7 @@ class Maybe extends Type {
     return v === null ? v : this.type.keep(v, mine);
   }
 }
-class Fields extends Type {
+class Fields extends Type<any> {
   readonly of: ReadonlyMap<string, Type>;
   constructor(fields: Record<string, unknown>) {
     super();
@@ -123,7 +123,7 @@ class Fields extends Type {
     return v;
   }
 }
-class List extends Type {
+class List extends Type<any> {
   /** The field that names a row (`$listKeys`), put in when the shape is joined to the state. */
   key: string | null = null;
   constructor(
@@ -272,16 +272,16 @@ export const t = Object.freeze({
       (v) => !text(v) || (v.length <= max && clean(v)),
     ),
   "flag": (): Type<boolean> => new Scalar("true or false", (v) => typeof v === "boolean"),
-  "oneOf": <const V extends (string | number)[]>(...values: V): Type<V[number]> => {
+  "oneOf": <V extends (string | number)[]>(...values: V): Type<V[number]> => {
     const all = new Set<unknown>(values);
     return new Scalar(`one of ${values.join(", ")}`, (v) => all.has(v));
   },
   /** null, or no such field. */
-  "maybe": <X>(of: X): Type<Of<X> | null> => new Maybe(type(of)) as Type<any>,
-  "list": <X>(of: X, max = 1000): Type<Of<X>[]> => new List(type(of), max) as Type<any>,
-  "fields": <X extends Record<string, unknown>>(of: X): Type<Of<X>> => new Fields(of) as Type<any>,
+  "maybe": <X>(of: X): Type<Of<X> | null> => new Maybe(type(of)),
+  "list": <X>(of: X, max = 1000): Type<Of<X>[]> => new List(type(of), max),
+  "fields": <X extends Record<string, unknown>>(of: X): Type<Of<X>> => new Fields(of),
   /** The rows of a `$remote.windows` list, and what a page may ask of them: nothing is found or sorted by what is not named here. */
-  "table": <X extends Record<string, unknown>>(of: X, options: TableOptions = {}): Type<Of<X>[]> => new Table(new Fields(of), options) as Type<any>,
+  "table": <X extends Record<string, unknown>>(of: X, options: TableOptions = {}): Type<Of<X>[]> => new Table(new Fields(of), options),
 });
 /** For another way in than a page (a webhook's body): what `of` declares, built from a JSON text. Throws at anything else. */
 export function receiver(of: (types: typeof t) => unknown): (body: string) => unknown {

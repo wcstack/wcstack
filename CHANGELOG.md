@@ -11,6 +11,11 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 ### Upgrading
 
 - A page with `$remote` installs `@wcstack/state/features/script-guard` too: `installFeatures([listKeys, scriptGuard, remote])`. Without it the page stops and names it. Do it on 5.5.0 already: see Security.
+- `@wcstack/typescript`: a state typed through a library's mapped type may show new path errors after `wcs-schema emit`, and `wcs-schema check` reports its manifest as out of date: see Changed.
+
+### Added
+
+- `@wcstack/state`: **`Data<typeof shape>` of `@wcstack/state/hub` is the type of what a server shares**, read from `access.shape`. The page's `state.js` names it in a comment and writes no row type of its own. A type only: nothing of it is there at run time.
 
 ### Security
 
@@ -18,6 +23,7 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ### Changed
 
+- `@wcstack/typescript`: **`wcs-schema` writes out a library's mapped type when its fields are the author's own**, such as `Data<typeof shape>`. It was a bare `{}`, so no path under it was checked.
 - `@wcstack/state`: **a value of `$remote` that is written again before its last write was answered is sent once, as it is then.** Each key typed was a change of its own, saved one after another, and everybody in the room waited for them. A write elsewhere, a `$remoteCall` and leaving the page send what is held first, so the order stays.
 - `@wcstack/state`: **`error` of `$remote.status` stays until a change at the same place is saved**, or until the page sets it to `null`. The next change anywhere took it away, often before it could be read.
 - `@wcstack/state`, `@wcstack/sync`: pages that lost their server in one moment come again spread out (each wait is 50 – 100 % of what it was), and `createSync` looks at its connections spread over `recheck`. `sync.recheck()` still looks at all at once.

@@ -4056,6 +4056,20 @@ server.on("upgrade", async (req, socket, head) => {
 - **`shape` says what each shared path can hold.** Every value from a page is built again from it, field by
   field. A name, a field or a size that is not in it is refused, and it cannot express a function or a
   reference. A field the shape does not have never leaves the server.
+- **The types of the shared values can be read from `shape`**, so that the page does not write them again.
+  Since 5.6 (not released yet). `Data` is a type only: the page loads nothing of the server's.
+
+  ```js
+  // shape.js, for the server
+  /** @satisfies {import("@wcstack/state/hub").Shape} */
+  export const shape = (t) => ({ items: t.list({ id: t.id(), text: t.text(200), done: t.flag() }, 500) });
+
+  // state.js
+  /** @typedef {import("@wcstack/state/hub").Data<typeof import("./shape.js").shape>} Shared */
+  export default { items: /** @type {Shared["items"]} */ ([]), /* … */ };
+  ```
+
+  In TypeScript, write `((t) => ({ … })) satisfies Shape`. [`wcs-schema`](../typescript/README.md) takes these types to the HTML.
 - **`write` says who may change what**, by path; the longest rule decides, and without a rule a path is
   read-only. Only `true` allows, and a string is the reason the user sees. For the rows of a list a rule may be
   `{ add, change, remove, move }`. A rule is asked about what a change does, not about what the page calls it.

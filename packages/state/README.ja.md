@@ -4036,6 +4036,20 @@ server.on("upgrade", async (req, socket, head) => {
 
 - **`shape` は、共有するパスに入れられるものを決めます。** ページから来た値は、これをもとに項目ごとに作り直されます。
   書かれていない名前・項目・大きさは断られます。関数や参照は表せません。shape に無い項目は、サーバーの外に出ません。
+- **共有する値の型は、`shape` から取り出せます。** ページの側でもう一度書く必要はありません。5.6（未リリース）から。
+  `Data` は型だけで、ページがサーバーのファイルを読み込むことはありません。
+
+  ```js
+  // shape.js, サーバー用
+  /** @satisfies {import("@wcstack/state/hub").Shape} */
+  export const shape = (t) => ({ items: t.list({ id: t.id(), text: t.text(200), done: t.flag() }, 500) });
+
+  // state.js
+  /** @typedef {import("@wcstack/state/hub").Data<typeof import("./shape.js").shape>} Shared */
+  export default { items: /** @type {Shared["items"]} */ ([]), /* … */ };
+  ```
+
+  TypeScript では `((t) => ({ … })) satisfies Shape` と書きます。[`wcs-schema`](../typescript/README.ja.md) が、この型を HTML の検査に渡します。
 - **`write` は、誰が何を変えられるかをパスごとに決めます。** いちばん長い規則が使われ、規則の無いパスは読み取り専用です。
   許すのは `true` だけで、文字列は利用者に見せる理由になります。リストの行の規則は `{ add, change, remove, move }` とも
   書けます。規則が見るのは変更の結果で、ページが付けた操作の名前ではありません。
