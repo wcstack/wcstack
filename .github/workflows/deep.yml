@@ -69,6 +69,8 @@ jobs:
           - { package: state, file: parser.differential }
           - { package: signals, file: reactive.property }
           - { package: router, file: paths.property }
+          # (its seed is fixed elsewhere)
+          - { package: sync, file: model, env: MODEL_SEED=new }
     defaults:
       run:
         working-directory: packages/${{ matrix.package }}
@@ -85,7 +87,7 @@ jobs:
           set -euo pipefail
           runs=0
           while [ "$SECONDS" -lt 600 ]; do
-            npx vitest run "__tests__/${{ matrix.file }}.test.ts" > "$RUNNER_TEMP/run.log" 2>&1 || { cat "$RUNNER_TEMP/run.log"; exit 1; }
+            env ${{ matrix.env }} npx vitest run "__tests__/${{ matrix.file }}.test.ts" > "$RUNNER_TEMP/run.log" 2>&1 || { cat "$RUNNER_TEMP/run.log"; exit 1; }
             runs=$((runs + 1))
           done
           echo "${{ matrix.package }} ${{ matrix.file }}: $runs runs, no failure" | tee -a "$GITHUB_STEP_SUMMARY"

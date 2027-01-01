@@ -190,6 +190,22 @@ describe("つながっている間", () => {
     expect(await write("note", "m")).toBeNull();
   });
 
+  it("断られた理由は、一覧にほかの行を足しても、断られたものの一部だけが通っても残る", async () => {
+    wire.hub = serve(disk("a", "b"), (put) => put.some((x) => x.row.text === "bad"));
+    const p = page(), why = "not saved: constraint";
+    await live(p);
+    const change = async (f: (s: any) => void): Promise<unknown> => { f(p.s); p.drain(); await live(p); return p.s.sync.error; };
+    expect(await change((s) => { s["items.0.text"] = "bad"; })).toBe(why);
+    expect(await change((s) => { s.items = [...s.items, { id: "c", text: "c" }]; })).toBe(why);
+    expect(await change((s) => { s.items = s.items.filter((r: any) => r.id !== "b"); })).toBe(why);
+    expect(await change((s) => { s.items = s.items.filter((r: any) => r.id !== "a"); })).toBeNull();
+    expect(await change((s) => { s["items.0.text"] = "bad"; s.note = "x"; })).toBe(why);
+    expect(await change((s) => { s.note = "y"; })).toBe(why);
+    expect(await change((s) => { s["items.0.text"] = "good"; })).toBeNull();
+    expect(await change((s) => { s.items = [...s.items, { id: "d", text: "bad" }]; })).toBe(why);
+    expect(await change((s) => { s.items = [...s.items, { id: "e", text: "e" }]; })).toBeNull();
+  });
+
   it("平文の HTTP のページ（crypto.randomUUID が無い）でも動く", async () => {
     wire.hub = serve(disk("a"));
     vi.stubGlobal("crypto", { getRandomValues: (a: Uint32Array) => a.fill(4294967295) });
@@ -512,12 +528,38 @@ describe("接続の渡し方", () => {
   });
 
   /** Every request, answered by hand. */
-  const byHand = (): { asked: [string, any[], (r: any) => void, (e: Error) => void][]; patch(p: any): void; last(n: string): [string, any[], (r: any) => void, (e: Error) => void] } => {
+  const byHand = (): { asked: [string, any[], (r: any) => void, (e: Error) => void][]; patch(p: any): void; close(): void; last(n: string): [string, any[], (r: any) => void, (e: Error) => void] } => {
     const o: any = { asked: [], last: (n: string) => o.asked.findLast((a: any) => a[0] === n) };
-    installRemote((_u, _d, onPatch) => { o.patch = onPatch; return { invoke: (n, ...a) => new Promise((yes, no) => o.asked.push([n, a, yes, no])), close() {} }; });
+    installRemote((_u, _d, onPatch, onClose) => { Object.assign(o, { patch: onPatch, close: onClose }); return { invoke: (n, ...a) => new Promise((yes, no) => o.asked.push([n, a, yes, no])), close() {} }; });
     return o;
   };
   const opened = { run: "r", rev: 0, state: { a: 0 }, acked: 0, refused: [], user: null };
+
+  it("断られた理由は、つなぎ直しに失敗しても残る。その場所が保存されたか、ページが消したときは戻らない", async () => {
+    for (const then of ["stays", "saved", "taken away"]) {
+      const net = byHand();
+      const p = page({ $remote: { paths: ["a"], status: "sync" }, a: 0, sync: null });
+      net.last("open")[2]({ ...opened, state: { a: 0 } });
+      await nap();
+      const write = async (v: number): Promise<any> => { p.s.a = v; p.drain(); await nap(); return net.last("push"); };
+      (await write(1))[2]({ ok: false, reason: "no" });
+      await nap();
+      expect(p.s.sync.error).toBe("no");
+      if (then === "saved") await write(2);
+      if (then === "taken away") p.s["sync.error"] = null;
+      p.drain();
+      net.patch({ rev: 9, client: null, ops: [] });
+      net.last("open")[3](new Error("closed"));
+      await nap();
+      expect(p.s.sync.error).toBe("closed");
+      net.close();
+      const n = net.asked.length;
+      expect(await until(() => net.asked.length > n, 600)).toBe(true);
+      net.last("open")[2]({ ...opened, rev: 2, acked: 2, state: { a: then === "saved" ? 2 : 0 } });
+      await nap();
+      expect([then, p.s.sync.state, p.s.sync.error]).toEqual([then, "live", then === "stays" ? "no" : null]);
+    }
+  });
 
   it("つなぎ直した後に、前の接続から届く答えは無視する", async () => {
     const net = byHand();

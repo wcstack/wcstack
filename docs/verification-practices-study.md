@@ -292,3 +292,15 @@ From Ben Holmes, [Fix your agent verification loop](https://www.warp.dev/blog/fi
 - **The images** go on the pull request's own branch in one commit and come off in the next, and the description links them by the first commit (the author, 2026-12-31). The diff never has them; main's history keeps them, about 200 KB for two, so they are few and small. From a cloud session no place outside the branch took them: the attachment upload was refused by its proxy (`415`, JSON only), and a ref outside the branches by the git data API and by `git push` (`403`). Attaching them only in the project thread was the other choice.
 - **The first look** (the devtools playground and the color palette, 1280 and 375 wide) found one defect, with every spec green: docked to the right on a 375 px screen, the overlay is 420 px wide and its left 45 px, the start of the State pane, is off the screen.
 - **To decide after about ten such pull requests:** keep it, widen it, or drop it.
+
+### 4.12 Tests of what `$remote` means, and of who waits (decided 2027-01-01)
+
+Thirteen defects of `$remote`, the hub and `@wcstack/sync` were found after 5.5.0, most of them by somebody other than the author. The random test there asks whether everybody ends equal, with one configuration and a store that always answers, and measures no time.
+
+- **The model test** (`packages/sync/__tests__/model.test.ts`). Two pages and the real hub go one message and one answer of a store at a time. Cuts, a store that never answers, another program's write and a restart are steps too. The laws are about what was meant: a value is only where it was written, what was not saved is told, nothing unseen is written over (`guard`). #1109 ends with everybody equal, on the wrong row.
+- **The waiting test** (`packages/sync/__tests__/waiting.test.ts`) counts on a virtual clock how long one person's work keeps another waiting, each with a limit of about twice what was measured.
+- **On the versions before their fixes**, the prototypes of the two showed 11 of the 13. Of 10 defects put into `remote.ts` by hand, the unit tests noticed 8, the model 4 and the old random test 2: it adds to the unit tests, and does not replace them.
+- **What it found while it was added:** `sync.error` that went away too soon, and a server that stayed on a value its database did not have.
+- **How much:** 1,500 plays for each of six settings with a fixed seed in a pull request (about 20 s); new seeds for ten minutes a week in `deep.yml`.
+- **The rule:** a new feature of `$remote` first adds its step and its law to the model.
+- **Not covered:** `windows`, a third person, several rooms or servers, messages that overtake each other, the WebSocket itself, and a rule whose meaning is wrong (#1110).

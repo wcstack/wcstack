@@ -41,8 +41,12 @@ const large = (...v: unknown[]): boolean => {
 
 /** How long to wait before the `n`th try: not the same for the pages that all lost one server in one moment. */
 const wait = (base: number, n: number): number => Math.min(base * 2 ** n, 5000) * (0.5 + Math.random() / 2);
-/** Where each of `ops` writes: one that begins with another is under it. */
-const places = (ops: readonly Op[]): string[] => ops.map((o) => o[1].map((s) => JSON.stringify(s) + "/").join(""));
+/** Where each of `ops` writes: one that begins with another is under it. (A list whose rows changed: itself, and each row that went.) */
+const places = (ops: readonly Op[]): string[] =>
+  ops.flatMap((o) => {
+    const at = o[1].map((s) => JSON.stringify(s) + "/").join("");
+    return o[0] === "=" ? at : [at + "~", ...o[3].map((k) => at + JSON.stringify([o[2], k]) + "/")];
+  });
 /** Whether `b` writes over all that `a` wrote, and nothing else: values at the same places. */
 const over = (a: readonly Op[], b: readonly Op[]): boolean =>
   [...a, ...b].every((o) => o[0] === "=") && JSON.stringify(places(a)) === JSON.stringify(places(b));
@@ -55,7 +59,7 @@ class Client {
   private run: string | null = null;
   private seq = 0;
   private pending: Entry[] = [];
-  /** Why one was refused whose answer was lost with the link. */
+  /** The `error` a failed connection took the place of: it is there again once the page is connected. */
   private missed: [why: string, about: string[]] | null = null;
   private retry = 0;
   private timer: any;
@@ -72,13 +76,14 @@ class Client {
     private readonly decl: any,
   ) {
     // a window: the rows of a table on the server that the state at `query` names
-    this.windows = Object.entries(decl["windows"] ?? {}).map(([list, w]: [string, any]) => ({ list, query: w["query"], last: null }));
+    const windows: [string, any][] = Object.entries(decl["windows"] ?? {});
+    this.windows = windows.map(([list, w]) => ({ list, query: w["query"], last: null }));
     this.rep = new Replica(
       engine,
       engine.target,
       [
         ...(decl["paths"] ?? []),
-        ...Object.entries(decl["windows"] ?? {}).flatMap(([l, w]: [string, any]) => (w["total"] ? [l, w["total"]] : [l])),
+        ...windows.flatMap(([l, w]) => (w["total"] ? [l, w["total"]] : [l])),
       ],
       false,
     );
@@ -105,18 +110,18 @@ class Client {
   }
   /** What `error` is about: the places of the change that was refused, or a name of its own. It stays until that goes well. */
   private about: string[] = [];
-  private fail(state: string, error: string | null, about: string[]): void {
+  private fail(error: string, about: string[]): void {
     this.about = about;
-    this.status(state, error);
+    this.status(error);
   }
-  /** What went well now. */
-  private well(places: string[]): null | undefined {
-    if (!this.about.some((a) => places.some((p) => a.startsWith(p)))) return;
-    this.about = [];
-    return null;
+  /** What went well now: the error goes when nothing of what was refused is left. */
+  private well(places: string[]): void {
+    const had = this.about.length;
+    this.about = this.about.filter((a) => !places.some((p) => a.startsWith(p)));
+    this.status(had && !this.about.length ? null : undefined);
   }
   /** `error`: another one than there is (the page may have taken that away itself). */
-  private status(state: string, error?: string | null): void {
+  private status(error?: string | null, state = this.live ? "live" : "offline"): void {
     const path = this.decl["status"];
     if (path)
       this.rep.silently(() => {
@@ -137,7 +142,7 @@ class Client {
       });
   }
   private dial(): void {
-    this.status("connecting");
+    this.status(undefined, "connecting");
     const link: Link = (this.link = connect!(
       this.decl["url"] ?? "/wcs-state",
       DECLARATION,
@@ -149,8 +154,8 @@ class Client {
         this.link = null;
         this.live = false;
         // the server ended the session: dialling again would not help before the person signs in
-        if (code === 4401 || code === 4403) return this.status(code === 4401 ? "signed-out" : "refused");
-        this.status("offline");
+        if (code === 4401 || code === 4403) return this.status(undefined, code === 4401 ? "signed-out" : "refused");
+        this.status();
         this.timer = setTimeout(() => this.dial(), wait(200, this.retry++));
       },
     ));
@@ -166,7 +171,7 @@ class Client {
         // another person signed in since: what is on this page, and not sent yet, is not theirs
         if (this.user && r["user"]?.["id"] !== this.user["id"]) {
           this.stop();
-          return this.status("user-changed", null);
+          return this.status(null, "user-changed");
         }
         this.user = r["user"];
         this.flush();
@@ -174,11 +179,13 @@ class Client {
         this.run = r["run"];
         this.rev = r["rev"];
         const done = this.pending.filter((e) => e.seq <= r["acked"]);
+        if (this.missed) this.fail(...this.missed);
+        this.missed = null;
+        this.well([OPEN, ...places(done.flatMap((e) => e.ops))]);
         for (const [n, why] of (r["refused"] as [number, string][] | undefined) ?? []) {
           const e = done.find((e) => e.seq === n);
-          if (e) this.missed = [why, this.lost(e)];
+          if (e) this.fail(why, this.lost(e));
         }
-        const open = this.well([OPEN, ...places(done.flatMap((e) => e.ops))]);
         this.pending = this.pending.filter((e) => e.seq > r["acked"]);
         // (it does not know this page any more, so it may have what was sent: `push` says what it was made on)
         if (r["acked"] === null) for (const e of this.pending) if (e.sent !== null) e.sent = "";
@@ -201,12 +208,13 @@ class Client {
         this.loading = 0;
         this.look();
         for (const e of this.pending) this.push(e);
-        if (this.missed) this.fail("live", ...this.missed);
-        else this.status("live", open);
-        this.missed = null;
+        this.status();
       },
       (e) => {
-        if (this.link === link) this.fail("offline", String(e?.message), [OPEN]);
+        if (this.link !== link) return;
+        const error = this.engine.target[this.decl["status"]]?.["error"];
+        if (error && this.about[0] !== OPEN) this.missed = [error, this.about];
+        this.fail(String(e?.message), [OPEN]);
       },
     );
   }
@@ -227,15 +235,15 @@ class Client {
         if (j === w.last) continue;
         w.last = j;
         this.loading++;
-        this.status("live");
+        this.status();
         const done = (error: string | null): void => {
           if (this.link !== link || !this.live) return;
           this.loading = Math.max(0, this.loading - 1);
           if (error === null) {
             this.waits = 0;
-            return this.status("live", this.well([w.list]));
+            return this.well([w.list]);
           }
-          this.fail("live", error, [w.list]);
+          this.fail(error, [w.list]);
           // (the server could not read them: this page has the rows of another question, so it asks once more, unless it asks for others by now)
           if (error === "failed" && w.last === j) {
             setTimeout(
@@ -270,7 +278,7 @@ class Client {
       this.pending.push(entry);
       if (this.live && !waits) this.push(entry);
     }
-    this.status(this.live ? "live" : "offline");
+    this.status();
   }
   /** Sends the change that waits for the answer to one it writes over: nothing else is ever behind it. */
   private readonly release = (): void => {
@@ -288,7 +296,7 @@ class Client {
     const on = [entry.was, entry.sent !== null && entry.sent !== this.run];
     entry.sent ??= this.run;
     // (the server would end the connection, and hear it again from the next one)
-    if (large(entry.ops, on)) return void Promise.resolve().then(() => this.refused(entry, "too large for one change"));
+    if (large(entry.ops, on)) return queueMicrotask(() => this.refused(entry, "too large for one change"));
     link["invoke"]("push", this.id, entry.seq, entry.ops, ...on).then(
       (r) => {
         if (this.link !== link) return;
@@ -319,13 +327,13 @@ class Client {
     const about = this.lost(entry);
     this.rep.show(this.view(), entry.ops);
     this.next();
-    this.fail(this.live ? "live" : "offline", why, about);
+    this.fail(why, about);
   }
   private patch(p: any): void {
     // (somebody changed what this person may do: `open` has it, too)
     if (p["user"]) {
       this.user = p["user"];
-      if (this.live) this.status("live");
+      if (this.live) this.status();
       return;
     }
     if (!this.live) {
@@ -352,17 +360,17 @@ class Client {
       // (a row it added may be on another page of the table, or in another place, and one it changed no longer in the query)
       if (this.windows.length || JSON.stringify(mine) !== JSON.stringify(ops)) this.rep.show(this.view(), [...mine, ...ops, ...win]);
       this.next();
-      this.status("live", this.well(places(mine)));
+      this.well(places(mine));
     } else if (this.pending.length === 0) for (const op of [...ops, ...win]) this.rep.play(op);
     else this.rep.show(this.view(), [...ops, ...win]);
   }
   /** A method of the state, run by the server on its copy. What was written before the call is there first. */
-  call(name: string, args: unknown[]): Promise<unknown> {
+  async call(name: string, args: unknown[]): Promise<unknown> {
     this.engine.drain();
     this.flush();
     this.release();
-    if (!this.link) return Promise.reject(new Error("offline"));
-    if (large(name, args)) return Promise.reject(new Error("too large for one call"));
+    if (!this.link) throw new Error("offline");
+    if (large(name, args)) throw new Error("too large for one call");
     return this.link["invoke"]("call", name, args);
   }
 }
