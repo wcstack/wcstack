@@ -623,15 +623,15 @@ describe("ページを描く", () => {
 });
 
 describe("込み入った順番", () => {
-  const nullable = { shape: (t: any) => ({ items: t.maybe(t.list({ id: t.text(20), text: t.maybe(t.text(40)), sub: t.maybe(t.list({ no: t.maybe(t.text(5)) }, 5)) }, 3)), note: t.maybe(t.text(40)) }) };
+  const nullable = { shape: (t: any) => ({ items: t.maybe(t.list({ id: t.text(20), text: t.maybe(t.text(40)), sub: t.maybe(t.list(t.text(5), 5)) }, 3)), note: t.maybe(t.text(40)) }) };
 
   it("リストが null になる・null からリストになる", () => {
     const { h, push, s } = open({ items: [{ id: "a" }] }, nullable), all: string[] = [];
     expect(push(["=", ["items"], null])).toEqual({ ok: true });
     expect(push(put("a"))).toEqual({ ok: true });
     expect(h.read((x: any) => x.items)).toBeNull();
-    expect(push(["=", ["items"], [{ id: "b", sub: [{ no: "1" }] }]])).toEqual({ ok: true });
-    expect(push(["=", ["items", ["id", "b"], "sub"], [{ no: "1" }]])).toEqual({ ok: true });
+    expect(push(["=", ["items"], [{ id: "b", sub: ["1"] }]])).toEqual({ ok: true });
+    expect(push(["=", ["items", ["id", "b"], "sub"], ["1"]])).toEqual({ ok: true });
     expect(push(["=", ["items"], null], ["=", ["items"], [..."abcd"].map((id) => ({ id }))]).ok).toBe(false);
     push(["=", ["items"], null]);
     expect(push(["~", ["items"], "id", [], []], ["=", ["items"], [..."abc"].map((id) => ({ id }))], put("d")).reason).toBe("more than 3: items");
@@ -659,7 +659,7 @@ describe("込み入った順番", () => {
     none.disk.clear();
     none.tell();
     expect(late.h.current().items).toEqual([]);
-    const keyless = open({ $listKeys: {}, items: [] }, { shape: (t: any) => ({ items: t.list({ id: t.text(9) }), note: t.text(9) }) });
+    const keyless = open({ $listKeys: {}, items: [] }, { shape: (t: any) => ({ items: t.list(t.text(9)), note: t.text(9) }) });
     expect(() => keyless.h.bind(new Rows(disk()), { rows: "items" })).toThrow("rows are saved by their key ($listKeys)");
   });
 

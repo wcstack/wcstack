@@ -63,6 +63,28 @@ describe("つながっている間", () => {
     expect(J(wire.hub.current().items)).not.toContain("mine");
   });
 
+  it("入れ子の値のリストは、位置ではなく、鍵の無い外側のリストごと送る: 他人が前の行を消していても、別の行を書き換えない", async () => {
+    const def = (): any => ({
+      $remote: { paths: ["grid", "rows"], status: "sync" }, $listKeys: { rows: "id" }, sync: null,
+      grid: [[1, 1], [2, 2], [3, 3]], rows: [{ id: "a", grid: [[1], [2], [3]] }, { id: "b", grid: [[4]] }],
+    });
+    const h: any = (wire.hub = createStateHub(def(), { access: { shape: (t) => ({ grid: t.list(t.list(t.integer())), rows: t.list({ id: t.id(), grid: t.list(t.list(t.integer())) }) }), write: ["grid", "rows"] } }));
+    const a = page(def()), b = page(def());
+    await live(a, b);
+    wire.lag = () => 5;
+    a.s.grid = [[2, 2], [3, 3]];
+    a.s["rows.0.grid"] = [[2], [3]];
+    a.drain();
+    b.s["grid.1.1"] = 9;
+    b.s["rows.0.grid.1.0"] = 9;
+    b.drain();
+    await until(() => h.rev === 4);
+    await live(a, b);
+    for (const s of [h.current(), a.e.target, b.e.target] as any[]) {
+      expect(s.grid).toEqual([[1, 1], [2, 9], [3, 3]]);
+      expect(s.rows).toEqual([{ id: "a", grid: [[1], [9], [3]] }, { id: "b", grid: [[4]] }]);
+    }
+  });
   it("断られた変更は戻り、理由が status に出る。ほかの変更は残る", async () => {
     wire.hub = serve(disk("a", "b", "c"), (put) => put.some((x) => x.row.text === "bad"));
     const p = page();

@@ -56,6 +56,10 @@ export class Replica {
   written(p: Pattern, row: StateRow | null): void {
     if (this.quiet || p.getter || p.setter || p.underGetter) return;
     if (this.paths.cover(p.path) === "no") return;
+    // (a position names another row once somebody else took one away: a list without a key is written whole)
+    let whole: Pattern | null = null;
+    for (let q: Pattern | null = p; q; q = q.parent) if (q.last === "*" && !this.keyed.has(q.parent!.path)) whole = q.parent;
+    if (whole) return this.touch(whole, rowAt(row, whole.depth));
     this.touch(p, row);
     // a row replaced whole may have another key
     if (p.last === "*") this.touch(p.parent!, rowAt(row, p.depth - 1));
@@ -75,8 +79,9 @@ export class Replica {
       }
       const r = rowAt(row, ++depth);
       if (!r || !r.alive) return null;
-      const f = this.keyed.get(r.list.pattern.path);
-      out.push(f ? [f, (r.item as any)?.[f]] : r.index);
+      // (`written` goes no further than a list without a key)
+      const f = this.keyed.get(r.list.pattern.path)!;
+      out.push([f, (r.item as any)?.[f]]);
     }
     return out;
   }

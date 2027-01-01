@@ -242,6 +242,124 @@ describe("保存先", () => {
   });
 });
 
+describe("答えない保存先（patience）", () => {
+  const never = (): Promise<never> => new Promise(() => {});
+  const patience = 0.05;
+  it("待つのをやめて断り、ほかの変更を通す。読み直して、保存されていたかを知る", async () => {
+    const said = quiet();
+    for (const done of [false, true]) {
+      const { sync, kept } = await serve({ patience });
+      const save = kept.stores.title.save;
+      let signal!: AbortSignal;
+      kept.stores.title.save = (v: string, room: string, s: AbortSignal) => {
+        signal = s;
+        // (データベースのドライバーは、取り消されると reject する)
+        if (!done) return new Promise((_, no) => s.addEventListener("abort", () => no(s.reason)));
+        void save(v, room);
+        return never();
+      };
+      const a = await join(sync, "ann"), b = await join(sync, "bob");
+      await a.open();
+      await b.open();
+      const first = a.push(["=", ["title"], "x"]);
+      await nap(5);
+      kept.stores.title.save = save;
+      const other = b.push(add(1, "milk")), again = b.push(["=", ["title"], "z"]);
+      expect(await first).toEqual({ ok: false, reason: "not saved: no answer" });
+      expect(signal.aborted).toBe(true);
+      expect(await other).toEqual({ ok: true });
+      expect(await again).toEqual({ ok: true });
+      await nap(5);
+      expect([kept.titles.get("home"), await sync.use("home", (h) => [h.read((s) => s.title), h.saving()])]).toEqual(["z", ["z", false]]);
+      expect(a.got.flatMap((p) => p.ops).filter((o: any) => o[1][0] === "title").map((o: any) => o[2])).toEqual(done ? ["x", "z"] : ["z"]);
+    }
+    expect(said.length).toBe(2);
+  });
+  it("遅れて終わった保存は、そのときもう一度読む", async () => {
+    quiet();
+    const { sync, kept } = await serve({ patience });
+    const save = kept.stores.title.save;
+    let end!: () => void;
+    kept.stores.title.save = (v: string, room: string) => new Promise<void>((ok) => (end = () => ok(save(v, room))));
+    const a = await join(sync, "ann");
+    await a.open();
+    expect((await a.push(["=", ["title"], "x"])).ok).toBe(false);
+    await nap(5);
+    expect(a.got).toEqual([]);
+    end();
+    await until(() => a.got.length);
+    expect(a.got[0].ops).toEqual([["=", ["title"], "x"]]);
+  });
+  it("行のリスト: 読み直せないうちは何も書かず、読めたら、今あるものの上でやり直す", async () => {
+    quiet();
+    const { sync, kept } = await serve({ patience });
+    const { save, load } = kept.stores.items;
+    const a = await join(sync, "ann");
+    await a.open();
+    await a.push(add(1, "milk"));
+    kept.stores.items.save = (c: any, room: string) => (void save(c, room), never());
+    kept.stores.items.load = never;
+    expect((await a.push(["=", ["items", ["id", 1], "text"], "oat milk"])).ok).toBe(false);
+    let saves = 0;
+    kept.stores.items.save = (c: any, room: string) => (saves++, save(c, room));
+    await nap(80);
+    expect(await a.push(add(2, "eggs"))).toEqual({ ok: false, reason: "not saved: no answer" });
+    expect(saves).toBe(0);
+    expect(await a.push(["=", ["title"], "still here"])).toEqual({ ok: true });
+    kept.stores.items.load = load;
+    expect(await until(() => a.got.some((p) => JSON.stringify(p).includes("oat milk")), 400)).toBe(true);
+    expect(await a.push(add(2, "eggs"))).toEqual({ ok: true });
+    expect(kept.lists.get("home")).toEqual([row(1, "oat milk"), row(2, "eggs")]);
+  });
+  it("読めない部屋には入れず、読めるようになれば、次に来た人が入れる。閉じた部屋は読み直さない", async () => {
+    quiet();
+    const { sync, kept } = await serve({ patience, recheck: 20, idle: 0.01 });
+    const load = kept.stores.title.load;
+    kept.stores.title.load = never;
+    expect((await join(sync, "ann")).code).toBe(4500);
+    kept.stores.title.load = load;
+    const a = await join(sync, "ann");
+    await a.open();
+    kept.stores.title.save = never;
+    kept.stores.title.load = () => { kept.loads.push("again"); throw new Error("down"); };
+    expect((await a.push(["=", ["title"], "x"])).ok).toBe(false);
+    a.end.close();
+    await nap(1200);
+    expect(kept.loads).toEqual(["home", "again"]);
+    kept.stores.title.load = load;
+    expect((await join(sync, "ann")).code).toBeNull();
+  });
+  it("大きな表: 答えない find・get・save も。save の後は、各ページの行を読み直す", async () => {
+    quiet();
+    const rows = new Map([[1, row(1, "milk")]]);
+    let hang = "";
+    const answer = (name: string, v: () => unknown): any => (hang === name ? never() : v());
+    const { sync } = await serve({
+      patience, unsaved: ["title"],
+      state: { ...STATE, $remote: { paths: ["title"], windows: { items: { query: "ask" } } }, ask: null },
+      stores: { items: {
+        find: () => answer("find", () => ({ rows: [...rows.values()], total: null })),
+        get: (keys: any[]) => answer("get", () => keys.flatMap((k) => rows.get(k) ?? [])),
+        save: ({ put }: any) => { for (const p of put) rows.set(p.row.id, p.row); return answer("save", () => undefined); },
+      } },
+    }, { commands: {}, shape: (t: any) => ({ title: t.text(20), items: t.table({ id: t.id(), text: t.text(20) }) }) });
+    const a = await join(sync, "ann");
+    await a.open();
+    hang = "find";
+    expect(await fails(() => a.call("window", "items", null))).toMatch(/failed/);
+    hang = "";
+    await a.call("window", "items", null);
+    const set = (text: string) => a.push(["=", ["items", ["id", 1], "text"], text]);
+    hang = "get";
+    expect((await set("x")).ok).toBe(false);
+    hang = "save";
+    expect(await set("oat milk")).toEqual({ ok: false, reason: "not saved: no answer" });
+    hang = "";
+    expect(await until(() => a.got.some((p) => JSON.stringify(p.win ?? "").includes("oat milk")))).toBe(true);
+    expect(await set("rice milk")).toEqual({ ok: true });
+  });
+});
+
 describe("この上に作るもの（open）", () => {
   /** 5 と言うだけの Core。 */
   class Five extends EventTarget {

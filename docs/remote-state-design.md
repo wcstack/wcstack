@@ -35,6 +35,11 @@ The hub does one job at a time, in the order they came:
 So a change a database refuses is seen by the page that asked and by nobody else. The price is that one slow store makes the next
 change wait. A page does not wait: it shows its own change at once.
 
+For a store that never answers, the hub waits without end: if it stopped, it could not know whether the change was saved. The time limit
+is where the store can be read again. `patience` of `@wcstack/sync` (since 5.7) refuses a save that took too long, takes what `load` gives
+as the truth, and writes nothing there before that. The room is not closed: what no store keeps (`unsaved`) and what the other stores
+are doing would go with it.
+
 Since 5.6, a page does not add to that wait by typing. A change that only writes over one that is not answered yet is held until the
 answer, and later ones like it take its place, so a value has one change on its way and one behind it. A write elsewhere, a
 `$remoteCall` and leaving the page send it first: the order is the one they were made in. Changes of lists (`~`) are not put together.
@@ -46,7 +51,9 @@ back, fields that no page has included.
 
 A change is a list of operations. `["=", path, value]` sets a value (without a value: removes the field).
 `["~", path, key, removed, put, order]` is a list by the keys of its rows. A step of a path into a row is `[keyField, key]`, never a
-position: another page may have put a row before it.
+position: another page may have put a row before it. So a shared list of objects needs the name of its key's field in `$listKeys`, or the
+hub does not start (since 5.7). What is inside a list of values without a key, nested ones too, is sent as an `=` of the outermost list
+without one. The boundary refuses a path that is written by position.
 
 | From the page | Answer |
 |---|---|

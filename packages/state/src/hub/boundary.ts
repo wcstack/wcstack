@@ -361,6 +361,20 @@ export class Boundary {
   has(path: string): boolean {
     return this.find(path) !== undefined;
   }
+  /** The lists of objects whose rows have no key. */
+  keyless(): string[] {
+    const out: string[] = [];
+    const walk = (of: Type, path: string): void => {
+      const at = of.inner;
+      if (at instanceof Fields) for (const [f, x] of at.of) walk(x, path ? `${path}.${f}` : f);
+      else if (at instanceof List) {
+        if (!at.key && at.item.inner instanceof Fields) out.push(path);
+        walk(at.item, `${path}.*`);
+      }
+    };
+    walk(this.root, "");
+    return out;
+  }
   /** Whether what is at `path` may be missing (`t.maybe`), or is not for the pages at all. */
   empty(path: string): boolean {
     const i = path.lastIndexOf("."),
@@ -491,11 +505,10 @@ export class Boundary {
         at.push(s as string);
         path += (path && ".") + (s as string);
       } else if (in_ instanceof List) {
-        if (in_.key) {
-          if (!Array.isArray(s) || s.length !== 2 || s[0] !== in_.key) return no(path, "a row is found by its key");
-          rowKey = in_.keyType().take(s[1], `${path}.*.${in_.key}`);
-          at.push([in_.key, rowKey]);
-        } else at.push(t.integer(0, in_.max - 1).take(s, path) as number);
+        // (never by its position: somebody else may have taken a row away before this came)
+        if (!in_.key || !Array.isArray(s) || s.length !== 2 || s[0] !== in_.key) return no(path, "a row is found by its key");
+        rowKey = in_.keyType().take(s[1], `${path}.*.${in_.key}`);
+        at.push([in_.key, rowKey]);
         slot = in_.item;
         path += ".*";
       } else return no(path, "has nothing inside");

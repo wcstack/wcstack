@@ -81,8 +81,8 @@ describe("installSync", () => {
     expect(await open).not.toBeNull();
     expect(codes.length).toBe(1);
   });
-  it("open のあとの呼び出しは、保存が遅くてもあきらめない", async () => {
-    const { sync, kept } = await serve();
+  it("open のあとの呼び出しは、ページの側ではあきらめない（待つ長さを決めるのは、サーバーの patience）", async () => {
+    const { sync, kept } = await serve({ patience: 3600 });
     let saved!: () => void;
     kept.stores.title.save = () => new Promise<void>((ok) => (saved = ok));
     answer = (url, server) =>
