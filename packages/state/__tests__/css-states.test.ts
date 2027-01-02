@@ -92,6 +92,15 @@ describe("<wcs-state> の :state(loading) と :state(error)（#1004）", () => {
     expect(of(refused)).toEqual(["error"]);
   });
 
+  it("接ぎ木されても、$listKeys が正しくなかったボリュームは error になること（5.7）", async () => {
+    quiet();
+    const root = add({ json: "{}" }), v = add({ mount: "cart" });
+    v.setInitialState({ $listKeys: { rows: 1 }, rows: [] });
+    await v.connectedCallbackPromise;
+    expect(of(v)).toEqual(["error"]);
+    root.createState("readonly", (x: any) => expect(x["cart.rows"]).toEqual([]));
+  });
+
   it("ルートが失敗したら、待っていたボリュームも error になること", async () => {
     quiet();
     const v = add({ mount: "cart", json: '{"n":1}' });

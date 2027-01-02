@@ -126,7 +126,38 @@ interface Store {
   last: string;
   moved: number;
   ordered: boolean;
+  key: string;
+  from: Source;
 }
+/** The Core a store or a table is, and which of its properties. */
+interface Source {
+  core: any;
+  name: string;
+  joint(): Joint | undefined;
+}
+/**
+ * What saves the rows of several Cores as one, in a transaction of the database they share: all of it, or a throw (stale: as a
+ * store's). A Core names the property that has it (`static tables = { rows: { …, together: "file" } }`); those where it is the
+ * same object are saved by it when one change is about the rows of two or more of them. Once it has answered (stale, too), what
+ * each Core says of its rows is what is stored.
+ */
+export interface Joint {
+  "save"(all: { core: any; name: string; changes: RowChanges }[], undo: boolean): unknown;
+}
+/** What a job has for a store: the rows that change, or else the whole value, as it is and as JSON. */
+interface Part {
+  at: Store | Table;
+  joint?: Joint;
+  rows?: RowChanges;
+  value?: unknown;
+  json?: string;
+  done?: boolean;
+}
+const rowsFor = (at: Store | Table, rows: RowChanges): Part => ({
+  at,
+  rows,
+  joint: at.from.joint(),
+});
 interface Window {
   query: Query;
   id: string;
@@ -169,6 +200,7 @@ const inverse = (c: RowChanges, key: string): RowChanges => ({
  * - `get(keys)`: the rows of those keys that are there
  * - `saveRows(changes, undo)`: all of it, or a throw. `undo`: it takes back what this job saved a moment ago
  * - `ordered`: the order of its rows is the store's, not where a page put them
+ * - `together`: the property that has its `Joint`
  * Each may return a promise. Bound to a list of `$remote.windows` it is a table; to a list that is shared whole, its rows are saved one by one.
  */
 interface Table {
@@ -178,7 +210,8 @@ interface Table {
   ask: string;
   find(q: Query, total: boolean): any;
   get(keys: unknown[]): any;
-  save(c: RowChanges, undo?: boolean): unknown;
+  saveRows(c: RowChanges, undo?: boolean): unknown;
+  from: Source;
   /** Counts its changes: what was read before one may not have it. */
   age: number;
 }
@@ -507,7 +540,8 @@ export class StateHub {
       const prop = d["properties"].find((x: any) => x["name"] === name);
       if (command ? !d["commands"]?.some((x: any) => x["name"] === command) : !prop && !d["inputs"]?.some((x: any) => x["name"] === name))
         raiseError(`bind: "${name}" is not declared.`);
-      const rows = !command && core.constructor["tables"]?.[name];
+      const rows = !command && core.constructor["tables"]?.[name],
+        from: Source = { core, name, joint: () => rows && core[rows["together"]] };
       if (this.windowed.has(path)) {
         if (!rows?.["find"] || this.tables.has(path))
           raiseError(`bind: "${name}: ${path}": a table needs one Core with rows (static tables).`);
@@ -519,7 +553,8 @@ export class StateHub {
           ask: w["query"],
           find: (q, total) => core[rows["find"]](q, total),
           get: (k) => core[rows["get"]](k),
-          save: (c, undo) => core[rows["save"]](c, !!undo),
+          saveRows: (c, undo) => core[rows["save"]](c, !!undo),
+          from,
           age: 0,
         };
         this.tables.set(path, T);
@@ -540,9 +575,11 @@ export class StateHub {
           last: "",
           moved: 0,
           ordered: !!rows?.["ordered"],
+          key: this.rep.paths.keyed.get(path)!,
           saveRows: rows ? (c, undo) => core[saves](c, !!undo) : null,
           save: (v) => core[saves](v),
           read: () => (rows ? (core[name] ?? []) : core[name]),
+          from,
         };
         kept.push(st);
         this.stores.push(st);
@@ -976,15 +1013,17 @@ export class StateHub {
       }
       return;
     }
-    // what takes back what the stores were given for this job
-    const saved = new Map<Store | Table, () => unknown>();
+    // what the stores were given for this job, by the first of those saved together
+    const saved = new Map<Store | Table, Part[]>();
     let ops: Op[], loaded!: Map<Table, Map<unknown, any>>;
     let elsewhere = false;
     const last = new Map<Store, string>();
     let touched = new Map<Table, Touched | null>(),
       moved!: Map<Store, number>;
     for (let tries = 1; ; tries++) {
-      let at: Store | Table | null = null;
+      let at: (Store | Table)[] = [];
+      const stores: Part[] = [],
+        tables: Part[] = [];
       moved = new Map();
       touched = new Map();
       try {
@@ -1007,45 +1046,28 @@ export class StateHub {
             }) || job.beside.some((q) => under(q, p));
         for (const st of this.stores) {
           if (!hit(st.path)) continue;
-          at = st;
+          at = [st];
           const beside = job.beside.some((q) => under(q, st.path));
-          let undo: () => unknown,
-            r: unknown,
-            given: string | null = null;
           if (st.saveRows) {
             const now = dig(doc, st.path);
             if (!Array.isArray(now)) throw new Refusal(`rows are saved there: ${st.path}`);
-            const c = this.rowsOf(st, dig(base, st.path), now, beside);
-            if (none(c) && !saved.has(st)) continue;
-            moved.set(st, st.moved);
-            r = st.saveRows(c);
-            undo = () => st.saveRows!(inverse(c, this.rep.paths.keyed.get(st.path)!), true);
+            const rows = this.rowsOf(st, dig(base, st.path), now, beside);
+            if (none(rows)) continue;
+            stores.push(rowsFor(st, rows));
           } else {
             // (with the fields that are the server's own, which no page has)
-            const v = this.boundary.keep(
+            const value = this.boundary.keep(
                 st.path,
                 clone(dig(doc, st.path)),
                 this["read"]((s) => clone(s[st.path])),
               ),
-              j = json(v);
+              j = json(value);
             if (j === st.last && !saved.has(st)) continue;
-            moved.set(st, st.moved);
-            r = st.save(v);
-            given = j;
-            undo = () => st.save(st.last ? JSON.parse(st.last) : undefined);
+            stores.push({ at: st, value, json: j });
           }
-          if (isPromise(r)) yield r;
-          saved.set(st, undo);
-          if (given !== null) last.set(st, given);
         }
-        // told of another program's change since it was saved: once more, on top of it (saved row by row it was compared already)
-        for (const [st, n] of moved)
-          if (n !== st.moved && !st.saveRows) {
-            at = st;
-            throw { "stale": true };
-          }
         for (const [T, rows] of loaded) {
-          at = T;
+          at = [T];
           const now: any[] = doc[T.list],
             had = new Set(base[T.list]),
             has = new Set(now.map((r) => r[T.key]));
@@ -1065,37 +1087,57 @@ export class StateHub {
               }),
             "del": [...rows].filter(([k]) => !has.has(k)).map(([k, was]) => ({ "key": k, "was": was })),
           };
-          if (none(c)) continue;
-          const r = T.save(c);
-          if (isPromise(r)) yield r;
-          touched.set(T, touchedBy(c, T.key));
-          saved.set(T, () => T.save(inverse(c, T.key), true));
+          if (!none(c)) tables.push(rowsFor(T, c));
+        }
+        for (const some of [stores, tables]) {
+          for (const p of some) {
+            if (p.done) continue;
+            const all = p.joint ? [...stores, ...tables].filter((q) => q.joint === p.joint) : [p];
+            at = all.map((q) => q.at);
+            for (const st of at) if (isStore(st)) moved.set(st, st.moved);
+            const r = this.put(all);
+            if (isPromise(r)) yield r;
+            saved.set(p.at, all);
+            for (const q of all) {
+              q.done = true;
+              if (!q.rows) last.set(q.at as Store, q.json!);
+              else if (!isStore(q.at)) touched.set(q.at, touchedBy(q.rows, q.at.key));
+            }
+          }
+          // told of another program's change since it was saved: once more, on top of it (saved row by row it was compared already)
+          if (some === stores)
+            for (const [st, n] of moved)
+              if (n !== st.moved && !st.saveRows) {
+                at = [st];
+                throw { "stale": true };
+              }
         }
       } catch (e: any) {
-        if (at && e?.["stale"] === true && tries < 10) {
+        // (told of a change meanwhile or not: it has read once more since, and does not say so)
+        const again = (): void => {
+          for (const st of at) if (isStore(st) && st.saveRows) this.reload(st, st.read());
+        };
+        if (at.length && e?.["stale"] === true && tries < 10) {
           // (what is saved row by row is compared with what was read: this job's own half has to go first)
-          for (const [T, undo] of [...saved])
-            if (!isStore(T) || T.saveRows) {
-              saved.delete(T);
-              yield* this.undo(T, undo);
+          for (const [st, all] of [...saved])
+            if (all[0].rows) {
+              saved.delete(st);
+              yield* this.undo(all);
             }
-          if (isStore(at)) {
-            if ("value" in e) {
-              saved.delete(at);
-              last.delete(at);
-              this.reload(at, e["value"]);
-            }
-            // (told of a change meanwhile or not: it has read once more since, and does not say so)
-            else if (at.saveRows) this.reload(at, at.read());
-          }
+          const [st] = at;
+          if (at.length === 1 && isStore(st) && "value" in e) {
+            saved.delete(st);
+            last.delete(st);
+            this.reload(st, e["value"]);
+          } else again();
           continue;
         }
         // two stores, and the second refused: the first goes back
-        for (const [st, undo] of saved) yield* this.undo(st, undo);
-        if (at && isStore(at) && at.saveRows && e?.["stale"] === true) this.reload(at, at.read());
+        for (const all of saved.values()) yield* this.undo(all);
+        if (e?.["stale"] === true) again();
         this.back(job);
         if (e instanceof Refusal) this.end(job, e);
-        else if (at) {
+        else if (at.length) {
           console.error(e);
           this.end(job, new NotSaved(typeof e?.["reason"] === "string" ? e["reason"] : e?.["stale"] === true ? "busy" : "failed"));
         } else this.end(job, e);
@@ -1128,7 +1170,7 @@ export class StateHub {
         if (st.saveRows && (n !== st.moved || st.ordered)) {
           const fix = changes(
             st.path.split("."),
-            this.rep.paths.keyed.get(st.path),
+            st.key,
             dig(this.rep.agreed, st.path),
             this.rep.paths.strip(st.read(), st.path),
           );
@@ -1170,23 +1212,32 @@ export class StateHub {
     }
     return out;
   }
-  private *undo(st: Store | Table, undo: () => unknown): Generator<Promise<unknown>, void, any> {
+  /** Gives the stores `all`; of more than one it is their rows, saved as one. */
+  private put(all: Part[], undo = false): unknown {
+    const [{ at, joint, rows, value }] = all,
+      of = (p: Part): RowChanges => (undo ? inverse(p.rows!, p.at.key) : p.rows!);
+    if (all.length > 1) return joint!["save"](all.map((p) => ({ "core": p.at.from.core, "name": p.at.from.name, "changes": of(p) })), undo);
+    if (rows) return at.saveRows!(of(all[0]), undo);
+    const st = at as Store;
+    return st.save(undo ? (st.last ? JSON.parse(st.last) : undefined) : value);
+  }
+  private *undo(all: Part[]): Generator<Promise<unknown>, void, any> {
     for (let n = 3; n > 0; n--) {
       try {
-        const r = undo();
+        const r = this.put(all, true);
         if (isPromise(r)) yield r;
         // (it may have been read, and said, while this job's own value was in it)
-        if (isStore(st)) this.reload(st, st.read());
+        for (const { at } of all) if (isStore(at)) this.reload(at, at.read());
         return;
       } catch (x: any) {
         console.error(x);
         // it stays half done, then: what is saved is what is true
         if (x?.["stale"] === true || n === 1) {
-          if (isStore(st)) this.reload(st, "value" in Object(x) ? x["value"] : st.read());
-          else {
-            const more = yield* this.refresh(new Map([[st, null]]));
-            this.sendRows(more);
-          }
+          const tables = new Map<Table, null>();
+          for (const { at } of all)
+            if (!isStore(at)) tables.set(at, null);
+            else this.reload(at, all.length === 1 && "value" in Object(x) ? x["value"] : at.read());
+          if (tables.size) this.sendRows(yield* this.refresh(tables));
           return;
         }
       }
@@ -1194,7 +1245,7 @@ export class StateHub {
   }
   /** The rows of a list shared whole that `next` has otherwise than `was`, with the server's own fields. */
   private rowsOf(st: Store, was: any[], next: any[], beside: boolean): RowChanges {
-    const k = this.rep.paths.keyed.get(st.path)!,
+    const k = st.key,
       A = new Set(was),
       B = new Set(next),
       put = beside ? next : next.filter((r) => !A.has(r)),
@@ -1421,7 +1472,7 @@ export class StateHub {
       this.engine.proxy[st.path] = clone(value);
     });
     const at = st.path.split("."),
-      ops = changes(at, this.rep.paths.keyed.get(st.path), dig(this.rep.agreed, st.path), this.rep.paths.strip(value, st.path));
+      ops = changes(at, st.key, dig(this.rep.agreed, st.path), this.rep.paths.strip(value, st.path));
     if (ops.length) this.commit(ops, null, 0);
     if (this.mine.size) this.rep.show(this.view(), [["=", at]]);
     this.engine.drain();

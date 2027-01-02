@@ -766,6 +766,19 @@ describe("#405 3.5 の [wcs/v4-migration] の警告が約束する 4.0 の振る
       }
     });
 
+    it("list-keys の後付けが無いページで $listKeys を宣言するボリューム（5.7）は、足りない後付けを名指しし、データは置く", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const { host, volumeSettled, settings } = await mountVolume({ theme: "dark", $listKeys: { rows: "id" }, rows: [] });
+        expect(volumeSettled).toBe("resolved");
+        expect(error.mock.calls.join()).toMatch(/mount="settings".*list-keys/);
+        expect(settings).toEqual(expect.objectContaining({ theme: "dark", rows: [] }));
+        host.remove();
+      } finally {
+        error.mockRestore();
+      }
+    });
+
     it("ルートのパスを注入するボリューム（data-wcs=\"state.tax: settings2.tax\"）は接ぎ木せず console.error で報告する", async () => {
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
       try {
