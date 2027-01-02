@@ -6,7 +6,7 @@ AI エージェントは wcstack のページを書いても、それを試す�
 
 `@wcstack/mcp` は [MCP](https://modelcontextprotocol.io) サーバー `wcs-mcp` です。ページをヘッドレスで（[`@wcstack/testing`](../testing/README.ja.md) と同じく happy-dom 上で）動かし、エージェントに 10 個のツールを渡します。ページを開く、state を見る、書き換える、利用者のようにクリックする、前の画面に戻る、ページのリクエストに答える、開いている接続で送る、ページが表示している内容を読む。配線の間違いについて `@wcstack/state` が出力した内容は、答えと一緒に返ります。
 
-> **研究段階のプレビューです。** このパッケージは private で、npm には公開していません。`research/mcp` ブランチにあります。チェックアウトから実行してください。
+> **研究段階のプレビューです。** このパッケージは private で、npm には公開していません。リポジトリをチェックアウトして実行してください。
 
 ```
 agent → page_open   { "file": "index.html" }
@@ -74,8 +74,8 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 | `state_call` | `method`, `args?` | 位置引数でメソッドを呼び、その完了（async も）とページの追随を待ちます。`{ result }`、何も返さなければ `{ result: null, undefined: true }`、まだ終わっていなければ `{ pending: true }`（後述） |
 | `dom_snapshot` | `selector?` | `{ html }` — セレクタに一致した要素、または body 全体（`<wcs-state>` とスクリプトは、body のどこにあっても除く）。フォームのコントロールはいまの状態を示し、行の要素には `data-wcs-bound`（後述）が付きます |
 | `dom_fire` | `selector`, `type`, `value?`, `checked?`, `dialog?`, `detail?` | 最初に一致した要素でイベントを起こします。`value` / `checked` は、入力と同じく先に代入します。`{ defaultPrevented }`。フォームを送信した click には `submit` か `invalid`（後述）も返します |
-| `network_respond` | `id`, `status?`, `body?`, `headers?`, `fail?` | ページが出したリクエスト（後述）に答え、ページが追随するのを待ちます。`{ answered }` |
-| `network_send` | `id`, `data?`, `event?`, `lastEventId?`, `retry?`, `close?`, `reason?`, `fail?` | ページの開いている接続で送るか、接続を終え（後述）、ページが追いつくのを待ちます。`{ sent }` か `{ ended }` で、その `id` を返します |
+| `network_respond` | `id`, `status?`, `body?`, `headers?`, `fail?`, `shared?`, `user?`, `refuse?` | ページが出したリクエスト（後述）に答え、ページが追随するのを待ちます。最後の 3 つは `$remote` の接続のためのものです。`{ answered }` |
+| `network_send` | `id`, `data?`, `event?`, `lastEventId?`, `retry?`, `close?`, `reason?`, `fail?`, `shared?`, `user?`, `refuse?` | ページの開いている接続で送るか、接続を終え（後述）、ページが追いつくのを待ちます。`{ sent }` か `{ ended }` で、その `id` を返します |
 
 パスはキー、またはその下のドットパスです。`*` はリストの行を表し、`indexes` に `*` 1 つにつき行番号を 1 つ渡します。`state_read { "path": "items.*.name", "indexes": [1] }` は 2 行目の name を読みます。
 
@@ -155,6 +155,31 @@ agent → network_send    { "id": 1, "fail": true }                             
 - ページが `WebSocket` で送ったものは、答えの `received` に載ります: `[ { "id": 4, "data": { "type": "chat", "text": "hi" } } ]`。ページが閉じたときは `{ "id": 4, "closed": 1000 }` です。
 - `close` はサーバーとして接続を終えます。`true` か、`WebSocket` なら終了コードと `reason` です。`fail` は回線が切れたときと同じです。ページは、ブラウザと同じようにつなぎ直します。`EventSource` は 3 秒後（または `retry`）に、最後のイベントの id を `last-event-id` ヘッダーに付けて、`<wcs-ws auto-reconnect>` は `reconnect-interval` の後です。新しい id の新しいリクエストとして、その後の答えに載ります。
 
+### state を共有するページ（`$remote`）
+
+[`$remote`](../state/README.ja.md#サーバーと-state-を共有するremotewcstackstatehub) のあるページは、[`@wcstack/sync`](../sync/README.ja.md) の `installSync()` か [`@wcstack/app-server`](https://github.com/wcstack/app-server) のスクリプトで、サーバーに `WebSocket` でつながります。その上のやり取りには専用の約束があり、ホストが代わりに話します。リクエストの `remote` に共有しているパスが載るので、エージェントは、サーバーが何を持っているかを言います。
+
+```
+agent → page_open       { "file": "index.html" }
+      ← { …, "requests": [ { "id": 1, "url": "ws://localhost/sync", "opens": "WebSocket", "remote": [ "title", "items" ], … } ], … }
+
+agent → network_respond { "id": 1, "shared": { "title": "買い物", "items": [ { "id": "a", "text": "牛乳", "done": false } ] }, "user": { "id": "ann" } }
+      ← { "answered": 1, "changed": { "written": { "title": "買い物", …, "sync": { "state": "live", … } } }, … }
+
+agent → dom_fire        { "selector": "input[type=checkbox]", "type": "click" }             // ページが変える。受けとられる
+      ← { …, "received": [ { "id": 1, "data": { "push": [ [ "=", [ "items", [ "id", "a" ], "done" ], true ] ] } } ], … }
+
+agent → network_send    { "id": 1, "shared": { "title": "パーティー" } }                    // ほかの人が書いた
+agent → network_send    { "id": 1, "refuse": "名前を変えられるのは持ち主だけです" }         // ここから先、ページのすることは断られる
+```
+
+- `shared` で言わなかったパスは、ページの初めの値のままです。`"shared": {}` は、自分の値を持たないサーバーになります。一覧は丸ごと渡します。`shared` を付けなければ、ほかの接続と同じように開くだけで、サーバーとして話すのはエージェント自身です。`installSync()` でなく自前の通信を使うページには、こちらを使います。
+- `refuse` は `"refuse": null` まで続きます。`user` は後からも送れます（役割が変わったとき）。
+- `fail: true` でページが切れます。ページは自分でつなぎ直し（その時間は `page_wait` で進めます）、前と同じサーバーに戻ります。`network_respond { "id": 2 }` だけで足り、`shared` を添えれば、その間に書かれたものになります。`"close": 4401` はサインアウトしたとき、`4403` は入れてもらえないときのサーバーです。
+- `$remoteCall` は、サーバーがするのと同じく、ページの state のメソッドを、サーバーの値の上で走らせます。`windows` の一覧には、ページが何を尋ねても、`shared` の行を渡します。尋ねた内容は `received` に載るので、`network_send` で別の行を渡せます。
+- **アプリのサーバーの `access` は、ここでは問われません。** `shape` も `write` の決まりも見ません。ここで動くページが、本物のサーバーでは断られることがあります。それを確かめるのは、サーバーのテストです。
+- `@wcstack/app-server` のアプリのページには、アプリに入っているパッケージから `/wcs-client.js` を渡します。ページはファイルのまま開くので、サーバーが書き込むもの（`room="{board}"` や、描いた HTML）はありません。
+
 ### 時間を進められる
 
 ページの時計はふだん実時間どおりに進み、`page_wait` で先へ進められます。途中で期限の来るタイマーが、`Date` をそれぞれの時刻にして順に動きます。デバウンス、定期的な取得、接続のやり直し、トークンの期限切れ、真夜中 — どれも待たずに済みます。
@@ -224,7 +249,7 @@ agent → page_go   { "steps": -1 }
 
 ## 動くもの、動かないもの
 
-- **動くのは `@wcstack/state`、`router`、`fetch`、`storage`、`debounce`、`timer`、`sse`、`websocket` です** — 本物のパッケージの、このパッケージと同じバージョンです。ほかのパッケージの要素（`<wcs-upload>` など）は未知の要素のまま何もせず、`page_open` がそれらを `undefinedElements` として列挙します。ページ独自の要素は、ページのスクリプトが定義します。`<wcs-infinite-scroll>` は定義されますが、ここでは何もスクロールしません。
+- **動くのは `@wcstack/state`、`router`、`fetch`、`storage`、`debounce`、`timer`、`sse`、`websocket` です** — 本物のパッケージの、このパッケージと同じバージョンです。`@wcstack/state/core` とページが入れたアドオン、`@wcstack/sync/client` も動きます（`/core` には、ページが入れていなくても `diagnostics` と `devtools` が付きます。間違いが言葉で説明され、`changed` と `data-wcs-bound` も出ます）。ほかのパッケージの要素（`<wcs-upload>` など）は未知の要素のまま何もせず、`page_open` がそれらを `undefinedElements` として列挙します。ページ独自の要素は、ページのスクリプトが定義します。`<wcs-infinite-scroll>` は定義されますが、ここでは何もスクロールしません。
 - **ページのスクリプトは、ブラウザと同じように動きます。** ページは先頭から読まれ、ふつうのスクリプトは読まれた所で動きます。`<head>` のものは `document.body` ができる前、本文のものはその後ろにあるものより前です。`defer` のものとモジュールは、ページを読み終えてから書かれた順に動き、その後に `DOMContentLoaded` と `load` が来ます。ページが後から足したスクリプトと、マークアップの `onclick="…"` も動きます。`window.App = …` と `App` は同じものです。どこで投げたものも `console` に出ます。順番は Chromium で記録したものです。
 - **早すぎるコードは、ここでも失敗します。** `@wcstack/state` が読み込まれるまで、`<wcs-state>` はただの要素です。本文のふつうのスクリプトからは、`createState()` も `setInitialState()` も見つかりません。インラインや `src` の state は、ページのモジュール、`DOMContentLoaded`、`load` の時点でもまだありません（`json=` のものはあります）。ブラウザではどちらが先かは決まっておらず、読み込むものが多いページでは `load` に間に合うこともあります。ここでは state がいつも後なので、間に合うことを当てにしたコードは失敗します。また、インラインの state は、ページのモジュールスクリプトとしてもう一度動きます。最上位で送るリクエストは 2 回になります。
 - **読み込みの途中で、別のアドレスへ移ろうとするページがあります**（言語つきのアドレス、ログインなど）。そのとき `page_open` の答えは `leaves` で始まり、その先を示すので、それを `url` に渡して開いてください（その答えの残りは、離れようとしていたページのものです）。

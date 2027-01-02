@@ -8,7 +8,7 @@ import json from "@rollup/plugin-json";
 import dts from "rollup-plugin-dts";
 
 const external = (id) =>
-  id.startsWith("@wcstack/") || id.startsWith("@modelcontextprotocol/") || id === "happy-dom" || id.startsWith("node:");
+  id.startsWith("@wcstack/") || id.startsWith("@wc-bindable/") || id.startsWith("@modelcontextprotocol/") || id === "happy-dom" || id.startsWith("node:");
 
 const tsPlugin = () => [
   json(),

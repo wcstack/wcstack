@@ -31,12 +31,13 @@ import { followPageModules } from "./modules.js";
 import { holdRequests, type Network, type PageRequest, type Received, type RequestAnswer } from "./network.js";
 import { checkOptions, isFunction, isPositiveNumber, isString, type OptionSpec } from "./options.js";
 import { bodyOf, notLoaded } from "./page.js";
+import { loadRemote, RemoteServer, type SharedAnswer } from "./remote.js";
 import { runScripts, type PageScripts } from "./scripts.js";
-import { ORIGIN, siteIn, type Served } from "./site.js";
+import { APP_SERVER_SCRIPT, appServerScript, ORIGIN, isFile, siteIn, type Served } from "./site.js";
 import type { ServerMessage } from "./streams.js";
 import { equipWindow, type Contents, type DialogAnswer, type PageWindow, type StoredChange } from "./window.js";
 import { COMPOSED, customTags, disabledAt, elementsAt, giveAttributes, invalidControl, noneAt, renderSnapshot, type Bound } from "./hostSnapshot.js";
-import { boundOf, checkPath, computeChanges, HOOK, keysOf, readStatePath, resultOf, rootElement, rootState, SHOWN_VALUE_CHARS, topValues, type HookEvent } from "./hostState.js";
+import { boundOf, checkPath, remoteOf, computeChanges, HOOK, keysOf, readStatePath, resultOf, rootElement, rootState, SHOWN_VALUE_CHARS, topValues, type HookEvent } from "./hostState.js";
 
 export { SHOWN_VALUE_CHARS };
 
@@ -339,9 +340,9 @@ export interface PageHost {
    */
   takeRequests(): PageRequest[];
   /** Answers a request of the page, and waits for the page to follow. One that `opens` a connection is open then. */
-  respond(id: number, answer?: RequestAnswer): Promise<void>;
+  respond(id: number, answer?: RequestAnswer & SharedAnswer): Promise<void>;
   /** Sends a message over an open connection of the page (an `EventSource`, a `WebSocket`), or ends it, and waits for the page to follow. */
-  send(id: number, message: ServerMessage): Promise<void>;
+  send(id: number, message: ServerMessage & SharedAnswer): Promise<void>;
   /** What the page sent over its connections since the last call, and which it closed. */
   takeReceived(): Received[];
   /**
@@ -521,7 +522,18 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
   const site = siteIn(options.root ?? process.cwd(), "createPageHost()");
   const timeout = options.timeout ?? 10_000;
   let served: Served | null = null;
-  const fileOf = (url: URL): string | null => site.fileAt(url, served);
+  let saidMissing = false;
+  const fileOf = (url: URL): string | null => {
+    const file = site.fileAt(url, served);
+    // (a script that no file of the app is: its server gives it)
+    if (url.pathname !== APP_SERVER_SCRIPT || (file !== null && isFile(file))) return file;
+    const script = appServerScript(site.root);
+    if (script === null && !saidMissing) {
+      saidMissing = true;
+      tap.push("warn", `The page takes "${APP_SERVER_SCRIPT}" from @wcstack/app-server, which is not installed in ${site.root}, nor above it: run npm install there, and it runs here too.`);
+    }
+    return script ?? file;
+  };
 
   hostOpen = true;
   // (a page may put a `process` of its own there)
@@ -673,6 +685,26 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     await scripts.settled();
     for (let i = 0; i < MOVES && await browser.arrived(); i++) await settle();
     await settle();
+  };
+
+  /** The servers of the page's `$remote`, by the address of the connection without its query, and the connections they have. */
+  const servers = new Map<string, RemoteServer>();
+  /** Takes what an answer says of the page's `$remote`; gives what serves the connection, when it says something. */
+  const sharedOf = async (id: number, { shared, user, refuse }: SharedAnswer, isOpen: boolean): Promise<RemoteServer | undefined> => {
+    const address = network.addressOf(id);
+    // (a page that connects again comes back to the server it had)
+    if (shared === undefined && user === undefined && refuse === undefined) return isOpen || address === undefined ? undefined : servers.get(new URL(address).pathname);
+    const remote = address === undefined ? null : remoteOf(address);
+    // (an id of nothing: the network says so)
+    if (address === undefined) return undefined;
+    if (remote === null) throw new Error(`Connection ${id} (${address}) is not that of the page's $remote: "shared", "user" and "refuse" are for that one.`);
+    const key = new URL(address).pathname;
+    if (isOpen && !servers.has(key)) throw new Error(`Connection ${id} was opened without "shared", so you are its server: send over it with "data".`);
+    const server = servers.get(key) ?? new RemoteServer(remote, await loadRemote());
+    server.check({ shared, refuse });
+    server.say({ shared, user, refuse });
+    servers.set(key, server);
+    return server;
   };
 
   const checkOpen = (): void => {
@@ -932,21 +964,26 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     },
 
     takeRequests() {
-      return network.take();
+      return network.take().map((request) => {
+        const declaration = request.opens === "WebSocket" ? remoteOf(request.url)?.declaration : undefined;
+        return declaration === undefined ? request : { ...request, remote: [...declaration.paths ?? [], ...Object.keys(declaration.windows ?? {})] };
+      });
     },
 
-    respond(id, answer = {}) {
+    respond(id, { shared, user, refuse, ...answer } = {}) {
       return inTurn(async () => {
         checkOpen();
-        network.respond(id, answer);
+        const server = await sharedOf(id, { shared, user, refuse }, false);
+        network.respond(id, answer, server && ((socket, heard) => server.connect(socket, heard)));
         await calm();
       });
     },
 
-    send(id, message) {
+    send(id, { shared, user, refuse, ...message }) {
       return inTurn(async () => {
         checkOpen();
-        network.send(id, message);
+        const server = await sharedOf(id, { shared, user, refuse }, true);
+        if (server === undefined || Object.values(message).some((one) => one !== undefined)) network.send(id, message);
         await calm();
       });
     },

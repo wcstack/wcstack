@@ -139,6 +139,7 @@ export interface PageModulesOptions {
 }
 
 /** Where the page's modules find what they need of the host. */
+const CORE = "@wcstack/state/core";
 const PAGE = Symbol.for("@wcstack/mcp.page");
 const PAGE_CODE = `globalThis[Symbol.for("@wcstack/mcp.page")]`;
 
@@ -222,7 +223,7 @@ export function mappedBy(imports: Imports, name: string): string | null {
 }
 
 /**
- * `https://esm.run/@wcstack/state@4.34.0/define` → `@wcstack/state/define`, and the same for the file
+ * `https://esm.run/@wcstack/state@5.6.0/define` → `@wcstack/state/define`, and the same for the file
  * itself: `…/@wcstack/state/dist/define.js`, `…/dist/index.esm.js` (the package's main entry).
  */
 export function fromCdn(url: URL): string | null {
@@ -388,6 +389,16 @@ export function followPageModules({ origin, fileOf, onNote, define }: PageModule
         }
       };
 
+      /**
+       * `@wcstack/state/core` with two of its add-ons: what the host knows of a page's bindings and writes, it has from
+       * `devtools`, and what is wrong is said in words by `diagnostics`. The full package has both.
+       */
+      const seen = (core: ResolveResult): ResolveResult => {
+        const [diagnostics, devtools] = ["diagnostics", "devtools"].map((name) => JSON.stringify(ours(`@wcstack/state/features/${name}`).url));
+        const from = JSON.stringify(core.url);
+        return { url: codeUrl(`import { installFeatures } from ${from}; import diagnostics from ${diagnostics}; import devtools from ${devtools}; installFeatures([diagnostics, devtools]); export * from ${from};`), format: "module", shortCircuit: true };
+      };
+
       const url = inBrowser(specifier, parentURL);
       const auto = autoOf(url?.href ?? specifier);
       if (auto !== null && url?.origin !== origin) {
@@ -406,7 +417,7 @@ export function followPageModules({ origin, fileOf, onNote, define }: PageModule
           named.set(href, url.href);
           return own(href, nextResolve(href, context));
         }
-        if (name !== null) return ours(name);
+        if (name !== null) return name === CORE ? seen(ours(name)) : ours(name);
         if (/^https?:$/.test(url.protocol)) throw new NotHere(`The page imports "${url.href}": there is no network here, and only @wcstack packages are at hand without it.`);
         return nextResolve(url.href, context);
       }
@@ -419,7 +430,7 @@ export function followPageModules({ origin, fileOf, onNote, define }: PageModule
       } catch (error) {
         // a name for a bundler, which is not installed beside the page
         if (!specifier.startsWith("@wcstack/")) throw error;
-        const result = ours(specifier);
+        const result = specifier === CORE ? seen(ours(specifier)) : ours(specifier);
         note(specifier);
         return result;
       }

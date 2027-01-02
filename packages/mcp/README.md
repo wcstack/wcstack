@@ -4,9 +4,9 @@
 
 An AI agent writes a wcstack page and has no browser to try it in. It reads its own HTML again, decides it looks right, and hands it over — with a binding path misspelt, or a button wired to nothing.
 
-`@wcstack/mcp` is an [MCP](https://modelcontextprotocol.io) server, `wcs-mcp`, that runs the page headlessly — under happy-dom, as [`@wcstack/testing`](../testing/README.md) does — and gives the agent ten tools: open the page, look at its state, change it, click as a user would, go back, answer what the page requests, send over its open connections, and read what the page shows. What `@wcstack/state` prints about a wiring mistake comes back with the answer.
+`@wcstack/mcp` is an [MCP](https://modelcontextprotocol.io) server, `wcs-mcp`, that runs the page headlessly — under happy-dom, as [`@wcstack/testing`](../testing/README.md) does — and gives the agent eleven tools: open the page, look at its state, change it, click as a user would, go back, answer what the page requests, send over its open connections, and read what the page shows. What `@wcstack/state` prints about a wiring mistake comes back with the answer.
 
-> **Research preview.** The package is private and not on npm: it lives on the `research/mcp` branch. Run it from a checkout.
+> **Research preview.** The package is private and not on npm. Run it from a checkout of the repository.
 
 ```
 agent → page_open   { "file": "index.html" }
@@ -74,8 +74,8 @@ It needs Node 20 or later, and speaks MCP over stdio under both protocol revisio
 | `state_call` | `method`, `args?` | Calls a method with positional arguments, waits for it (an async one too) and for the page. `{ result }`, or `{ result: null, undefined: true }` when it returned nothing; `{ pending: true }` when it has not returned (below) |
 | `dom_snapshot` | `selector?` | `{ html }` — the elements the selector matches, or the whole body (its `<wcs-state>` and scripts left out, wherever they are in it). Form controls show what they hold now, and the elements of rows carry `data-wcs-bound` (below) |
 | `dom_fire` | `selector`, `type`, `value?`, `checked?`, `dialog?`, `detail?` | Dispatches an event on the first match — `value` / `checked` are assigned first, as typing would. `{ defaultPrevented }`; for a click that submitted a form, `submit` or `invalid` (below). |
-| `network_respond` | `id`, `status?`, `body?`, `headers?`, `fail?` | Answers a request the page made (below) and waits for the page to follow; one that opens a connection is open then. `{ answered }` |
-| `network_send` | `id`, `data?`, `event?`, `lastEventId?`, `retry?`, `close?`, `reason?`, `fail?` | Sends over a connection of the page, or ends it (below), and waits for the page to follow. `{ sent }` or `{ ended }`, with its `id` |
+| `network_respond` | `id`, `status?`, `body?`, `headers?`, `fail?`, `shared?`, `user?`, `refuse?` | Answers a request the page made (below) and waits for the page to follow; one that opens a connection is open then. The last three are for the connection of a `$remote`. `{ answered }` |
+| `network_send` | `id`, `data?`, `event?`, `lastEventId?`, `retry?`, `close?`, `reason?`, `fail?`, `shared?`, `user?`, `refuse?` | Sends over a connection of the page, or ends it (below), and waits for the page to follow. `{ sent }` or `{ ended }`, with its `id` |
 
 A path is a key or a dot path under one. `*` stands for a list row, and `indexes` gives one row index per `*`: `state_read { "path": "items.*.name", "indexes": [1] }` reads the second row's name.
 
@@ -155,6 +155,31 @@ agent → network_send    { "id": 1, "fail": true }                             
 - What the page sends over a `WebSocket` is in the answer's `received`: `[ { "id": 4, "data": { "type": "chat", "text": "hi" } } ]`, and `{ "id": 4, "closed": 1000 }` when it closes it.
 - `close` ends the connection as the server does — `true`, or a `WebSocket`'s close code with a `reason` — and `fail` as a lost one. The page connects again as it would in a browser: an `EventSource` after 3 s (or `retry`), with the last event's id in its `last-event-id` header, a `<wcs-ws auto-reconnect>` after its `reconnect-interval`. That is a new request with a new id, in an answer after that.
 
+### A page that shares its state (`$remote`)
+
+A page with [`$remote`](../state/README.md#sharing-state-with-a-server-remote-wcstackstatehub) connects to its server over a `WebSocket`, by [`@wcstack/sync`](../sync/README.md)'s `installSync()` or the script of [`@wcstack/app-server`](https://github.com/wcstack/app-server). What is said on it is a protocol of its own, which the host speaks. The request names the shared paths under `remote`, and the agent says what the server has:
+
+```
+agent → page_open       { "file": "index.html" }
+      ← { …, "requests": [ { "id": 1, "url": "ws://localhost/sync", "opens": "WebSocket", "remote": [ "title", "items" ], … } ], … }
+
+agent → network_respond { "id": 1, "shared": { "title": "Groceries", "items": [ { "id": "a", "text": "milk", "done": false } ] }, "user": { "id": "ann" } }
+      ← { "answered": 1, "changed": { "written": { "title": "Groceries", …, "sync": { "state": "live", … } } }, … }
+
+agent → dom_fire        { "selector": "input[type=checkbox]", "type": "click" }             // the page changes something: it is taken
+      ← { …, "received": [ { "id": 1, "data": { "push": [ [ "=", [ "items", [ "id", "a" ], "done" ], true ] ] } } ], … }
+
+agent → network_send    { "id": 1, "shared": { "title": "Party" } }                         // somebody else wrote
+agent → network_send    { "id": 1, "refuse": "Only the owner renames the list" }            // what the page does from now on is refused
+```
+
+- A path left out of `shared` has what the page starts with; `"shared": {}` is a server with nothing of its own. A list is given whole. Without `shared` at all the connection is opened as any other, and the agent speaks for the server itself. That is the way for a page with a transport of its own instead of `installSync()`.
+- `refuse` lasts until `"refuse": null`. `"user"` may be sent later too: somebody's role changed.
+- `fail: true` cuts the page off. It connects again by itself (`page_wait` lets that time pass), and comes back to the server it had: `network_respond { "id": 2 }` is enough, and `shared` beside it is what was written meanwhile. `"close": 4401` is a server where the user is signed out, `4403` one that refuses them.
+- `$remoteCall` runs the method of the page's own state on what the server has, as the server would. Of a list in `windows` the page is given the rows in `shared`, whatever it asks for: its question is in `received`, and `network_send` gives others.
+- **Your server's `access` is not asked here**: not its `shape`, not its `write` rules. A page that works here may be refused there. That is for the tests of the server.
+- A page of an `@wcstack/app-server` app takes `/wcs-client.js` from the package installed for the app. It is opened as its file is: what the server fills in (`room="{board}"`, the drawn HTML) is not there.
+
 ### Time can be let pass
 
 The page's clock goes as the real one does, and `page_wait` puts it forward: the timers that come due run in order, each with `Date` at its time. A debounce, a poll, a connection that is tried again, a token that expires, midnight — none has to be waited for:
@@ -224,7 +249,7 @@ Every tool answers with one JSON object, as text and as `structuredContent`.
 
 ## What runs, and what does not
 
-- **`@wcstack/state`, `router`, `fetch`, `storage`, `debounce`, `timer`, `sse` and `websocket` run** — the real packages, at this package's version. The elements of another package — a `<wcs-upload>` — stay unknown elements and do nothing; `page_open` lists those as `undefinedElements`. The page's own elements are what its scripts define. An `<wcs-infinite-scroll>` is defined, but nothing scrolls here.
+- **`@wcstack/state`, `router`, `fetch`, `storage`, `debounce`, `timer`, `sse` and `websocket` run** — the real packages, at this package's version. So do `@wcstack/state/core` with the add-ons the page installs, and `@wcstack/sync/client`. (With `/core` come `diagnostics` and `devtools` here, whether or not the page installs them: what is wrong is said in words, and `changed` and `data-wcs-bound` are there.) The elements of another package — a `<wcs-upload>` — stay unknown elements and do nothing; `page_open` lists those as `undefinedElements`. The page's own elements are what its scripts define. An `<wcs-infinite-scroll>` is defined, but nothing scrolls here.
 - **The page's scripts run as a browser runs them.** The page is read from its start, and a classic script runs where it is reached: one in the `<head>` before there is a `document.body`, one in the body before what comes after it. Deferred scripts and modules run at the end of the page, in its order; then come `DOMContentLoaded` and `load`. A script the page adds runs too, and `onclick="…"` in the markup. `window.App = …` and `App` are the same thing. What any of it throws is in `console`. The order is the one recorded from Chromium.
 - **A page that comes too early fails here too.** Until `@wcstack/state` is loaded a `<wcs-state>` is a plain element: a classic script in the body finds no `createState()` or `setInitialState()` on it. Nor is its state there when the page's modules, `DOMContentLoaded` and `load` run — inline, or a `src`; one in `json=` is. (In a browser that is a race: a page with much to load may have it by `load`. Here the state is always the later one, so that code which counts on it fails.) An inline state also runs once more, as the module script of the page that it is: a request at its top level is made twice.
 - **A page may ask for another address as it is loaded**: its language's, a login. The answer of `page_open` then begins with `leaves`, which says which, and `page_open` with that `url` opens it. (The rest of that answer is of the page as it was about to be left.)
