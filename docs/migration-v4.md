@@ -427,7 +427,7 @@ At page level, an element's children are bound before the element's own bindings
 
 | In a volume | 3.x | 4.0 |
 |---|---|---|
-| `$watch`, `$listKeys`, `$renderedCallback` | run, relative to `p` | refused: the volume is not grafted, `console.error` |
+| `$watch`, `$listKeys`, `$renderedCallback` | run, relative to `p` | refused: the volume is not grafted, `console.error` (`$listKeys` runs again since 5.7, not released yet) |
 | `$stream`, `$scan`, `$recursion` | refused | refused |
 | `$behavior`, `$features` | — | refused |
 | `$commandTokens`, `$eventTokens`, `$on`, `$errorCallback` | not run, warning | not run, `console.warn` |
@@ -586,7 +586,7 @@ Run `npx @wcstack/lint@4 <files>` (the VS Code extension 2.0 shows the same code
 | `wcs/behavior-invalid` | `$behavior`: unknown key, non-boolean value, not an object (`null` and an array included), declared in a volume | error |
 | `wcs/feature-unknown` | an unknown name in `$features` or in `features=` | error |
 | `wcs/features-invalid` | `$features` not an array or in a volume (error); `features=` on a `<wcs-state>` that is not the document's root (warning) | error / warning |
-| `wcs/volume-declaration` | `$stream`, `$watch`, `$listKeys`, `$renderedCallback` in a volume (error); `$commandTokens`, `$eventTokens`, `$on`, `$errorCallback` in a volume (warning) | error / warning |
+| `wcs/volume-declaration` | `$stream`, `$watch`, `$renderedCallback` in a volume (error); `$commandTokens`, `$eventTokens`, `$on`, `$errorCallback` in a volume (warning) | error / warning |
 | `wcs/template-syntax` | `outerHTML:` / `outerText:` inside `for:` / `if:` (error); `#direct` on a binding that is not an event binding (warning) | error / warning |
 | `wcs/delegated-current-target` | an `on*:` handler of a delegated event, without `#direct`, that reads `event.currentTarget` (the root in 4.0, §3.3) — 3.5 reported it as `wcs/v4-migration` | warning |
 | `wcs/wildcard-rank` | another list's `*` inside a row (#1403); a pattern path, shorthand path or loop index outside any `for` | warning (the runtime throws) |

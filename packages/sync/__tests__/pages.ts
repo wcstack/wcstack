@@ -8,6 +8,7 @@ import { installRemote, remote } from "../../state/src/features/remote";
 import { scriptGuard } from "../../state/src/features/script-guard";
 import { temporal } from "../../state/src/features/temporal";
 import { hooks, installFeatures } from "../../state/src/hooks";
+import { claimVolume, rootEngineCreated } from "../../state/src/scopes/volume";
 import { DirtyStrategy } from "../../state/src/strategy/dirty";
 
 export const tick = (ms = 0): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
@@ -36,10 +37,27 @@ export function virtualTime(): void {
   });
 }
 
+type Mounted = { s: any; t: any; drain(): void; leave(): void };
 /** A page with this state. `s`: as its code writes it; `t`: what is there. */
-export function mount(definition: any): { s: any; t: any; drain(): void; leave(): void } {
+export function mount(definition: any): Mounted {
   const e = new Engine(copyState(definition), new DirtyStrategy());
   hooks.element!(e, "mounting");
   hooks.element!(e, "connected");
   return { s: e.proxy, t: e.target, drain: () => e.drain(), leave: () => void hooks.element!(e, "disconnected") };
+}
+
+/** The same states as rooms of one page: each `<wcs-state mount="rooms.<name>">`. `s` and `t` are the room's own. */
+export function mountRooms(definitions: Record<string, any>): { e: Engine; rooms: Record<string, Mounted> } {
+  const root = {} as Node,
+    e = new Engine({}, new DirtyStrategy()),
+    inner: Record<string, any> = {};
+  for (const [name, definition] of Object.entries(definitions)) {
+    const attributes: Record<string, string> = { mount: `rooms.${name}` };
+    const el = { isConnected: true, phase() {}, getAttribute: (n: string) => attributes[n] ?? null, hasAttribute: (n: string) => n in attributes, constructor: {} };
+    void claimVolume(el as any, root)!.start({ ...copyState(definition), $connectedCallback() { inner[name] = this; } }, () => {});
+  }
+  rootEngineCreated(e, root);
+  hooks.element!(e, "connected");
+  const leave = (): void => void hooks.element!(e, "disconnected");
+  return { e, rooms: Object.fromEntries(Object.entries(inner).map(([name, s]) => [name, { s, t: (e.target as any).rooms[name], drain: () => e.drain(), leave }])) };
 }

@@ -210,7 +210,7 @@
       "id": "volume-declaration",
       "lint": [{ "code": "wcs/volume-declaration", "severity": "varies" }],
       "runtime": "loud", "harm": "broken",
-      "mistake": { "en": "Declares in a volume what only a root runs: `$stream`, `$watch`, `$listKeys`, `$renderedCallback` (refused), or `$commandTokens`, `$eventTokens`, `$on`, `$errorCallback` (not run).", "ja": "root だけが走らせる宣言をボリュームに書く: `$stream`・`$watch`・`$listKeys`・`$renderedCallback`（拒む）、`$commandTokens`・`$eventTokens`・`$on`・`$errorCallback`（走らせない）。" },
+      "mistake": { "en": "Declares in a volume what only a root runs: `$stream`, `$watch`, `$renderedCallback` (refused), or `$commandTokens`, `$eventTokens`, `$on`, `$errorCallback` (not run).", "ja": "root だけが走らせる宣言をボリュームに書く: `$stream`・`$watch`・`$renderedCallback`（拒む）、`$commandTokens`・`$eventTokens`・`$on`・`$errorCallback`（走らせない）。" },
       "effect": { "en": "The scopes add-on refuses the volume with `console.error`, or ignores the declaration with `console.warn`.", "ja": "scopes の後付けが `console.error` でボリュームを拒むか、`console.warn` で宣言を無視する。" },
       "evidence": [{ "file": "packages/state/src/scopes/volume.ts", "text": "is not run in a volume — declare it on the root state." }]
     },

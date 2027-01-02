@@ -492,7 +492,7 @@ async $connectedCallback() {
 
 **ボリュームはルートを読みません。** ボリュームの中では、どのパスもマウントから始まります: `cart` のボリュームの `this["title"]` は `cart.title` — `title` がルートのものなら `undefined` — で、ルートのメソッドにも届きません。ルートはボリュームを読み（`this["cart.total"]`）、呼びます（`this["cart.checkout"]()`）。ボリュームがルートから要るものは、ルートが渡します: 呼ぶメソッドの引数か、ボリュームのキーへの書き込みで。
 
-ボリュームは、ツリー全体に反応する宣言を実行しません。`$watch`・`$stream`・`$listKeys`・`$renderedCallback`・`$recursion`・`$behavior`・`$features` —— そして削除された `$scan`・`$streams`・`$updatedCallback` —— を宣言したボリュームは拒否されます: 接ぎ木されず、`console.error` が要素を名指して `$watch is not run in a volume — declare it on the root state.` と伝えます。これらはルートの state にフルパスで宣言してください —— ルートのハンドラの中では `this` はルートで（`$watch: { "cart.total"(cur) { … } }`）、ルートの `$renderedCallback(paths)` はルートから書いたパス（`cart.items.*.name`）を受け取るので、接頭辞で絞り込みます。`$commandTokens`・`$eventTokens`・`$on`・`$errorCallback` は、`console.warn` を出して実行されません。ボリュームは注入も受けません: ボリューム要素に `data-wcs`（`state.taxRate: settings.taxRate`）があると、そのボリュームは拒否されます —— ルートのパスはルートの getter で読んでください（`get cartTotalWithTax() { return this["cart.subtotal"] * (1 + this["settings.taxRate"]); }`）。
+ボリュームは、ツリー全体に反応する宣言を実行しません。`$watch`・`$stream`・`$renderedCallback`・`$recursion`・`$behavior`・`$features` —— そして削除された `$scan`・`$streams`・`$updatedCallback` —— を宣言したボリュームは拒否されます: 接ぎ木されず、`console.error` が要素を名指して `$watch is not run in a volume — declare it on the root state.` と伝えます。これらはルートの state にフルパスで宣言してください —— ルートのハンドラの中では `this` はルートで（`$watch: { "cart.total"(cur) { … } }`）、ルートの `$renderedCallback(paths)` はルートから書いたパス（`cart.items.*.name`）を受け取るので、接頭辞で絞り込みます。`$commandTokens`・`$eventTokens`・`$on`・`$errorCallback` は、`console.warn` を出して実行されません。ボリュームは注入も受けません: ボリューム要素に `data-wcs`（`state.taxRate: settings.taxRate`）があると、そのボリュームは拒否されます —— ルートのパスはルートの getter で読んでください（`get cartTotalWithTax() { return this["cart.subtotal"] * (1 + this["settings.taxRate"]); }`）。
 
 拒否されたボリュームは、接ぎ木せずに決着し、理由を報告して、`connectedCallbackPromise` を resolve します。state の読み込みに失敗したボリュームも同じです。そのほかの拒否: 別のボリュームがすでに持っているマウントパス（`will not graft: another volume already holds "cart".`）、ルートの state がすでに持っているパス（`will not graft: the root state already has "cart".` —— ただし SSR では、ボリュームはそこにあるサーバーのデータを引き継ぎます。ルートに書いた初期値 `cart: []` や `cart: null` もその値なので、キーを書かないか、`cart: undefined` にします。5.0 から、文面がそう言い、lint も報告します: `wcs/mount-path-taken`）、ホストに配線されたコンポーネントの shadow root の中のボリューム（`will not graft: its component is wired to its host.` —— そのコンポーネントはホストのツリーを読むので、データはホストの state に置いてください）。ルートの `<wcs-state>` が初期化に失敗した場合、それを待っていたボリュームと、後から読み込まれるボリュームは `will not graft: the root state failed to initialize.` を報告し、永久に待たずに決着します。それが終点です: あとから修正版のルートを接続しても復帰しません —— 壊れたルートとボリュームを取り除き、新しい要素を追加してください。ボリュームの `$connectedCallback` が throw した場合は `console.error` で報告され、ボリュームは接ぎ木されたままです。
 
@@ -505,7 +505,8 @@ async $connectedCallback() {
 | データキー・getter・setter・メソッド | 動く | 動く（`p` 相対。メソッドはパスで呼べる — `p.method`） | 動く — 自前のキーはホストがマップしない限り私有、getter は公開される |
 | `$connectedCallback` / `$disconnectedCallback` | 動く | 動く（`p` 相対） | 動く |
 | `$watch`・`$stream`・`$renderedCallback` | 動く | 拒否: 接ぎ木されず `console.error` | 動かない — `wcs/mount-dollar-declaration` を 1 回警告 |
-| `$listKeys` | 動く | 拒否: 接ぎ木されず `console.error` | 動く（コンポーネント自身のリストに対して） |
+| `$listKeys` | 動く | 5.7（未リリース）から動く（`p` からの相対）。5.6 までは拒否 | 動く（コンポーネント自身のリストに対して） |
+| `$remote`、`$remoteCall` | 動く | 5.7（未リリース）から動く。つなぎ先はボリュームごと（[1 つのページに、いくつもの部屋](#1-つのページにいくつもの部屋)）。5.6 までは、ボリュームの `$remote` は無視 | — |
 | `$recursion`・`**` の getter | 動く | 拒否 | `[wcs/mount-dollar-declaration]` を throw |
 | `$commandTokens`・`$eventTokens`・`$on` | 動く | 動かない — `console.warn` | 動く（コンポーネント自身のバインディングに対して） |
 | `$errorCallback` | 動く | 動かない — `console.warn` | 動く（コンポーネント自身のバインディングの失敗に対して） |
@@ -1002,7 +1003,7 @@ this.items = await (await fetch("/api/items")).json();
 - 名前が 1 つのパスセグメントにならないフィールド（`@odata.etag`・`2fa`・`a.b`）や、行 getter と同じ名前のフィールドは、据え置かれる行へそのままコピーされ、行は全体として更新されます。JSON から来た `__proto__` キーはコピーされません。
 - 格納される配列は照合済みの行オブジェクトから組み直されるため、代入後は `this.items !== 代入した配列` になります。
 - **getter ではなく、一覧が代入されるパスを挙げてください。** 行が保たれるのはそのパスに配列が代入されたときで、getter の一覧は代入されないので、getter に付けた `$listKeys` は何もしません。5.0 から、重ならない `id` を持つオブジェクトの getter の行は、それ無しで保たれます。4.x までは、変化のたびに行の新しいオブジェクトを返す getter は、キーがあってもなくても、その行の要素を毎回作り直していました。4.33 から、list-keys アドオンが宣言を受け取ったときにそれを言います（`[wcs/list-keys-getter]`）。4.32 までは何も言いませんでした。getter が読む一覧を挙げるか、行を状態の一覧に持ち、変わるフィールドをパスで書いてください（`this["turns.3.tail"] = text`）。
-- `$listKeys` は `list-keys` アドオンです: 全部入りのエントリには含まれており、`/core` のページは `@wcstack/state/features/list-keys` を入れます。マウントされたコンポーネントの `$listKeys` はそのコンポーネント自身のリストにキーを付けます。ボリュームは宣言できません。
+- `$listKeys` は `list-keys` アドオンです: 全部入りのエントリには含まれており、`/core` のページは `@wcstack/state/features/list-keys` を入れます。マウントされたコンポーネントの `$listKeys` はそのコンポーネント自身のリストにキーを付けます。5.7（未リリース）から、ボリュームの `$listKeys` はそのボリュームのリストにキーを付けます（`cart` のボリュームの `$listKeys: { items: "id" }` は `cart.items`）。5.6 までは、ボリュームは宣言できませんでした。
 
 #### ドット省略記法
 
@@ -3591,7 +3592,7 @@ window.addEventListener("error", (e) => {
 - **設定:** `enableMustache`・`sameValueGuard`・`enableDirectionalInitialSync` は `bootstrapState()` から各ルート state の `$behavior` へ移り（5.0 で後の 2 つは無くなった: 常に有効）、すべてのパッケージの `bootstrapXxx()` は持たないオプションで throw します（[設定](#設定)）。
 - **イベント:** よく使うバブリングイベントの `on*:` ハンドラはルートへ委譲されるので、`event.currentTarget` はルートです。`#direct` でバインディングを委譲から外せます（[イベントハンドリング](#イベントハンドリング)）。（5.0 は要素で聞くのに戻し、`#delegate` で委譲する。）
 - **リスト:** リストの要素への書き込みはその位置の値を置き換えます —— 行を動かすには新しい配列を代入します（[`$resolve`](#resolve--明示的なインデックスでのアクセス)）。`for:` はフィルタを取りません（[ループ](#ループ-for)）。行と枝の要素からは `data-wcs` が取り除かれ、テンプレートの中では `outerHTML:` / `outerText:` を使えません（[ページ走査が何をバインドするか](#ページ走査が何をバインドするか)）。
-- **ボリューム:** ボリュームはもう `$watch`・`$listKeys`・`$renderedCallback` を実行せず、注入も受けません（[`mount=`](#追加の状態をマウントするmount)）。
+- **ボリューム:** ボリュームはもう `$watch`・`$renderedCallback` を実行せず（5.6 までは `$listKeys` も）、注入も受けません（[`mount=`](#追加の状態をマウントするmount)）。
 - **SSR:** 3.x のサーバーの出力は、クライアントで描画し直されます（[サーバーサイドレンダリング](#サーバーサイドレンダリング)）。
 - **`$watch`:** 行の watch は `for:` も `$listKeys` も無くても発火し、行 getter の watch はすべての行で評価され、配列を丸ごと代入すると入ってきた行だけが —— 5.0 からは `id` で受け継がれた行も —— 発火します（[Watch](#watchwatch)）。
 - **TypeScript:** `defineState` は `@wcstack/state/define` から import します —— `@wcstack/state` から import すると、バンドルにエンジンが残ります（[TypeScript サポート](#typescript-サポート)）。
@@ -3984,10 +3985,10 @@ export default {
 |---|---|
 | `paths` | 共有するもの。`"items"` はその値と、その下のすべて。`"!items.*.editing"` は除くもので、両側がそれぞれに持ちます。`"rows.*.done"` は、両側にある行のその項目だけで、リストはページが読み込みます。`*` のあるパスには `$listKeys` が要ります。5.7（未リリース）から、オブジェクトのリストにはすべて要ります。鍵は関数ではなく、項目の名前で書きます。getter は共有できません。その計算の元を共有してください |
 | `windows` | 大きなリスト。`{ rows: { query: "ask", total: "count" } }`。ページは、`ask` の値 `{ where, order, offset, limit }` が指す行だけを持ち、`count` に全体の件数が入ります |
-| `commands` | ページがサーバーに実行を頼めるメソッド。`await this.$remoteCall("clear", …)` |
+| `commands` | ページがサーバーに実行を頼めるメソッド。`await this.$remoteCall("clear", …)` は、[メソッドが返したもの](#サーバーと-state-を共有するremotewcstackstatehub)になるか、断られた理由を投げます |
 | `guard` | 5.7（未リリース）から。このページが読んだ後にほかの人が書いていたら、変更を断るパス。[下](#2-人が同じ文章を直すときguard)に説明があります。`status` が要ります |
 | `status` | `{ state, pending, error, user, loading }` を書く場所。`state` は `connecting`・`live`・`offline`・`signed-out`・`refused`・`user-changed` のどれかです。`user-changed` は、別の人がサインインしたことを表します。前の人の変更は送らず、つながらないままになるので、再読み込みを促してください。後の 3 つになると、つなぎ直しません |
-| `url` | 接続を作る関数に渡されます |
+| `url` | 接続を作る関数に渡されます。5.7（未リリース）から、`<wcs-state>` の属性 `remote-url` があれば、そちらを使います |
 
 **サーバー**は、state を hub に持ちます。`access` は必須で、無ければ何も受け取りません。
 
@@ -4089,6 +4090,10 @@ server.on("upgrade", async (req, socket, head) => {
 - **行を 1 つずつ保存することもできます。** `static tables = { rows: { find, get, save } }` と書きます。`windows` のリストには
   これが必要です（[設計の文書](../../docs/remote-state-design.ja.md#5-保存先)）。5.7（未リリース）から、`find` は、前の呼び出しに答える前に
   また呼ばれることがあります。ページの問いで同時に 8 つまで、変更の後の読み直しで 8 つまでです。
+- **コマンドが受け取るものと返すものも、宣言します。** `clear: ({ user }) => …` は短い書き方で、何も受け取らず、結果を誰も読まないコマンドのためのものです。返したものは
+  送られず、サーバーのコンソールがそう言います。長い書き方では、型も `shape` と同じように書きます。
+  `takeFirst: { allow: ({ user }) => …, args: (t) => [t.id()], returns: (t) => t.maybe(t.fields({ id: t.id(), name: t.text(50) })) }`。
+  1 つの hub のコマンドと変更は 1 つずつ行われるので、2 人が同時に先頭の行を取っても、別の行になります。
 - サーバー自身のコードは、`hub.write((s) => …)` で書き（全部が成るか、全部が成らないか）、`hub.read((s) => …)` で読みます。
   hub が実行するメソッドの中では、`this.$remoteRows("rows")` で `windows` のリストの行を読み書きします。
 
@@ -4189,6 +4194,33 @@ export default {
 - 行の追加・削除・移動は、`guard` では断られません。規則や保存の失敗で断られたときは、`sync.error` に理由が入りますが、`sync.refused` に行は残りません。
   断られた新しい行は、ページから消えます。ほかの人が消した行に書いたものは、行と一緒に無くなります。
 - `guard` が無ければ、今までどおり後のものが残ります。チェックボックスにはそのほうが合います。2 人の `count++` が 1 になることも変わりません。
+
+### 1 つのページに、いくつもの部屋
+
+5.7（未リリース）から。1 つのページに、共有する state をいくつも置けます。それぞれを[ボリューム](#追加の状態をマウントするmount)にし、`state.js` は、
+サーバーにあるものをそのまま使います。つなぎ先は要素に書くので、1 つのファイルで多くの部屋を扱えます。
+
+```html
+<wcs-state json="{}"></wcs-state>
+<wcs-state mount="team" src="./board.js" remote-url="/sync?room=team"></wcs-state>
+<wcs-state mount="mine" src="./board.js" remote-url="/sync?room=mine"></wcs-state>
+
+<h2 data-wcs="textContent: team.title"></h2><small data-wcs="textContent: team.sync.state"></small>
+<ul><template data-wcs="for: team.items"><li data-wcs="textContent: .text"></li></template></ul>
+<h2 data-wcs="textContent: mine.title"></h2>
+```
+
+- `$remote.url` はファイルに書かなくてもかまいません。`remote-url` が使われます。どの部屋でも同じに動く一覧は、HTML に、部屋の名前を前に付けて、部屋ごとに書きます。
+  部屋にマウントしたコンポーネント（`state: team`）は、部屋のデータを読み書きできますが、部屋のメソッドは呼べません。
+  部屋のファイルより先に来ると失敗するので、`<template data-wcs="if: team.items">` の中に置きます。
+- ボリュームは `scopes` アドオンです。`installFeatures([listKeys, scriptGuard, scopes, remote])` と書き、`scopes` は `@wcstack/state/features/scopes` から読み込みます。
+- **部屋のコードは、どこに置かれたかを知りません。** `board.js` の中の `this.items`、`$listKeys: { items: "id" }`、`this["sync.refused"]` と、その中の
+  `path` は、どれも部屋から見たものです。`this.$remoteCall("clear")` は、その部屋のサーバーに届きます。`$remote` の無いボリュームでは、ルートのサーバーに届きます。
+- **1 つの部屋に起きたことは、ほかの部屋に及びません。** 切れた部屋、サインアウトした部屋、断られた部屋は、自分の `status` でそう言い、ほかの部屋は動き続けます。
+- 部屋は、ページより後に来ても、来たときにつながります。要素がページから外れると、接続を閉じ、データは残り、`status` は `offline` になります。戻すと、つなぎ直し、
+  その間に書いたものを送ります。
+- `$remote` の宣言が足りなくても、ページは止まりません。コンソールがそのボリュームを名指し、データは置かれ、つながりません。
+- 接続は、部屋ごとに 1 つです。2 つの部屋への変更を、まとめて 1 つにすることはできません。
 
 ## TypeScript サポート
 
@@ -4370,7 +4402,7 @@ const html = await renderToString(template, {
 | フェーズ | 動作 |
 |---------|------|
 | **サーバー** | `renderToString()` が happy-dom でテンプレートを実行、`$connectedCallback`（`fetch()` 含む）を実行し、全バインディングを適用して、`<wcs-state>` の前に `<wcs-ssr>` 要素を置いたレンダリング済み HTML を出力。行・枝・テキストバインディングにはコメントで印を付ける。`$watch` のハンドラは実行されず、stream は `initial` の値のまま |
-| **クライアント** | `<wcs-state enable-ssr>` は自分のソースから state を読み込み、その上にスナップショットのデータを被せ（getter・setter・メソッドは残る）、`$connectedCallback` をスキップし、サーバーの DOM をその場でバインドする。行と枝はその場で引き継がれ —— その中のカスタム要素は 1 回だけ接続され、切断・再接続されることはない —— バインディングを得る。テンプレートに合わなくなったサーバーの行はその場所で描画し直され、クライアントが描画しない行や枝（行が少ない、別の枝）はページがバインドされた時点で取り除かれる。ボリュームはマウントパスの位置でサーバーのデータを引き継ぐ |
+| **クライアント** | `<wcs-state enable-ssr>` は自分のソースから state を読み込み、その上にスナップショットのデータを被せ（getter・setter・メソッドは残る）、`$connectedCallback` をスキップし、サーバーの DOM をその場でバインドする。行と枝はその場で引き継がれ —— その中のカスタム要素は 1 回だけ接続され、切断・再接続されることはない —— バインディングを得る。テンプレートに合わなくなったサーバーの行はその場所で描画し直され、クライアントが描画しない行や枝（行が少ない、別の枝）はページがバインドされた時点で取り除かれる。ボリュームはマウントパスの位置でサーバーのデータを引き継ぐ。5.7（未リリース）から、ボリュームのファイルもそろってからページを束ね、それまではサーバーの HTML を見せる。5.6 までは、ボリュームの getter が計算する値は、ファイルが届くまで空になった |
 | **バージョン不一致** | `<wcs-ssr version>` の major.minor が違うスナップショットは `console.warn` を 1 回出して破棄され、ページはサーバーが無かったかのようにクライアントで描画される: state は自分のソースから読み込まれ、`$connectedCallback` が走り、サーバーの行・枝・マーカーは、描画元のテンプレートに場所を譲る。4.4 から、場所を譲るのはページを計画できた後: このクライアントが計画できないマークアップ（新しい minor のフィルタ引数など）は、サーバーの HTML をそのまま残して初期化に失敗する |
 
 ### `enable-ssr` の動作

@@ -427,7 +427,7 @@ this.items = items;
 
 | ボリュームの中の | 3.x | 4.0 |
 |---|---|---|
-| `$watch`・`$listKeys`・`$renderedCallback` | `p` からの相対で実行 | 拒否: ボリュームは接ぎ木されず、`console.error` |
+| `$watch`・`$listKeys`・`$renderedCallback` | `p` からの相対で実行 | 拒否: ボリュームは接ぎ木されず、`console.error`（`$listKeys` は、5.7（未リリース）からまた動く） |
 | `$stream`・`$scan`・`$recursion` | 拒否 | 拒否 |
 | `$behavior`・`$features` | — | 拒否 |
 | `$commandTokens`・`$eventTokens`・`$on`・`$errorCallback` | 実行しない、警告 | 実行しない、`console.warn` |
@@ -586,7 +586,7 @@ import { defineState } from "@wcstack/state/define";
 | `wcs/behavior-invalid` | `$behavior`: 知らないキー、boolean でない値、オブジェクトでない（`null` と配列を含む）、ボリュームでの宣言 | error |
 | `wcs/feature-unknown` | `$features` や `features=` の知らない名前 | error |
 | `wcs/features-invalid` | 配列でない `$features`、ボリュームの `$features`（error）。文書のルートでない `<wcs-state>` の `features=`（warning） | error / warning |
-| `wcs/volume-declaration` | ボリュームの `$stream`・`$watch`・`$listKeys`・`$renderedCallback`（error）、`$commandTokens`・`$eventTokens`・`$on`・`$errorCallback`（warning） | error / warning |
+| `wcs/volume-declaration` | ボリュームの `$stream`・`$watch`・`$renderedCallback`（error）、`$commandTokens`・`$eventTokens`・`$on`・`$errorCallback`（warning） | error / warning |
 | `wcs/template-syntax` | `for:` / `if:` の中の `outerHTML:` / `outerText:`（error）。イベント以外のバインディングの `#direct`（warning） | error / warning |
 | `wcs/delegated-current-target` | 委譲されるイベントの、`#direct` の無い `on*:` のハンドラが `event.currentTarget`（4.0 ではルート。§3.3）を読む — 3.5 では `wcs/v4-migration` で報告していたもの | warning |
 | `wcs/wildcard-rank` | 行の中の別のリストの `*`（#1403）。どの `for` の外にもあるパターンのパス・省略パス・ループのインデックス | warning（実行時は throw） |

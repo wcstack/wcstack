@@ -80,7 +80,7 @@ describe("つながっている間", () => {
     b.drain();
     await until(() => h.rev === 4);
     await live(a, b);
-    for (const s of [h.current(), a.e.target, b.e.target] as any[]) {
+    for (const s of [h.current(), a.s, b.s] as any[]) {
       expect(s.grid).toEqual([[1, 1], [2, 9], [3, 3]]);
       expect(s.rows).toEqual([{ id: "a", grid: [[1], [9], [3]] }, { id: "b", grid: [[4]] }]);
     }
@@ -458,9 +458,15 @@ describe("表（windows）", () => {
 describe("接続の渡し方", () => {
   afterEach(connectWire);
   it("宣言が足りないとき、installRemote の前は、読み込みで断る", () => {
-    expect(() => make({ $remote: { url: "/x" } }, false)).toThrow(/\$remote needs paths or windows/);
+    // (a volume's is reported, and the page goes on)
+    const why = (def: any): string => {
+      try { make(def, false); } catch (e) { return (e as Error).message; }
+      return said.at(-1) ?? "";
+    };
+    expect(why({ $remote: { url: "/x" } })).toMatch(/\$remote needs paths or windows/);
     installRemote(null as any);
-    expect(() => make(definition(), false)).toThrow(/installRemote/);
+    said.length = 0;
+    expect(why(definition())).toMatch(/installRemote/);
   });
 
   it("他人の書いた URL が動かないように、script-guard が無ければ、名を挙げて読み込みで断る", async () => {

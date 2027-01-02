@@ -133,7 +133,7 @@ describe("$listKeys が getter を名指す（wcs/list-keys-getter、4.33 — do
       await host("", state);
       const said = warn.mock.calls.map((c) => String(c[0])).filter((w) => w.includes("[wcs/list-keys-getter]"));
       expect(said).toEqual([
-        `[@wcstack/state] [wcs/list-keys-getter] $listKeys "visible" names a getter: rows are kept when an array is assigned to the path, and a getter's list is never assigned, so the declaration does nothing. Name the path the list is assigned to (the one the getter reads).`,
+        `[@wcstack/state] [wcs/list-keys-getter] $listKeys "visible" names a getter, whose list is never assigned: the declaration does nothing. Name the path it reads, where the list is assigned.`,
         expect.stringContaining(`$listKeys "groups.*.items" names a getter`),
       ]);
     } finally {

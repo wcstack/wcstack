@@ -16,6 +16,7 @@ import type { Engine } from "./engine";
 import type { Pattern } from "./pattern";
 import type { StateList, StateRow } from "./list";
 import type { Binding, RowPlan, Spec } from "./dom/view";
+import type { Volume } from "./scopes/volume";
 
 export interface Hooks {
   /** Diagnostics: extra text for an error message (did-you-mean, lint pointer, how to fix). */
@@ -51,12 +52,17 @@ export interface Hooks {
    */
   element?: ((engine: Engine, phase: "mounting" | "back" | "connected" | "disconnected" | "reset") => void) | null;
   /**
+   * A volume ([scopes]): "grafted" once its data and accessors are in the tree (what it throws is reported, and the volume stays
+   * without what the add-on does); then its element left the page ("disconnected") or is back ("connected").
+   */
+  volume?: ((engine: Engine, v: Volume, phase: "grafted" | "connected" | "disconnected") => void) | null;
+  /**
    * A `<wcs-state>` an add-on takes over instead of it becoming a root (a volume, a DCC
    * definition): asked when it connects; the core then only loads its state.
    */
   claim?: ((el: HTMLElement, root: Node) => Claimed | null) | null;
   /** A `$` name the core does not know. */
-  dollar?: ((engine: Engine, key: string) => unknown) | null;
+  dollar?: ((engine: Engine, key: string, at?: string) => unknown) | null;
   /** A binding failed to apply (reported after the drain, before `$errorCallback` / the console). */
   failed?: ((engine: Engine, error: unknown, binding: Binding) => void) | null;
   /**

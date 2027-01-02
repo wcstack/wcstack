@@ -24,6 +24,11 @@ There is no transport in either. The page is given `connect(url, declaration, on
 wc-bindable Core with four commands (`open`, `push`, `call`, `window`) and one event (`wcs-state:patch`), so `@wc-bindable/remote`
 can carry it, and so can 20 lines over a WebSocket.
 
+A page may have several hubs (since 5.7): the state of each is a volume (`<wcs-state mount>`), and the add-on keeps one client for each.
+The client sees the volume's part of the tree as an engine of its own: paths, rows, `agreed`, `status` and what is sent are the room's,
+and only the steps where the engine is read or written put the mount path before them. So a `state.js` is the same file at the root, in a
+volume and on the server, and the hub does not know which. A page's own state is the root's, and no client of a room writes to it.
+
 ## 2. One change after another
 
 The hub does one job at a time, in the order they came:
@@ -139,6 +144,7 @@ which hub they are let into.)
 - **Sign-in, the `Origin` check, TLS, a limit on connections or on messages per second.** They belong to the app's server; [`@wcstack/sync`](../packages/sync/README.md) asks it for the first two and refuses to start without them.
 - Several processes on one hub. Stores that hear of each other's writes can keep hubs of several processes equal; nothing here does that.
 - One transaction over two stores. The first is taken back when the second refuses, but a crash between the two leaves both as they are.
+- One change over two rooms of a page. Each is a hub of its own, with its own line and its own answer.
 - `$watch`, `$stream`, volumes and lifecycle callbacks on the server.
 - Merging two edits of one text: the later one wins, and a field is the unit. `guard` (§3) refuses, and does not merge.
 - Adding up two edits of one number. A change is the difference it made, not what was meant: `count++` of two people at once is one. A command (`$remoteCall`) is what

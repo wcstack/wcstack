@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- `wcs/volume-declaration`: ボリュームの `$listKeys` を言わない。`@wcstack/state` 5.7 から、ボリュームのものとして動く（5.6 までのランタイムは接ぎ木を拒む）。
 - `wcs/event-token-unbound`・`wcs/command-token-unbound`: `@wcstack/app-server` のアプリでは、同じ state のファイルを読む `server.html` と `index.html` の、もう片方の束縛も数える。サーバーだけが出すトークン（`<wcs-server-schedule>`・`<wcs-server-webhook>`）を「出すものが無い」と言い、正しいアプリが `--strict` で失敗していた。
 
 ## 3.4.0 — 2027-01-01

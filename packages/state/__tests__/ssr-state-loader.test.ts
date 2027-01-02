@@ -3,6 +3,7 @@
 // state itself when it answers null — and as ever when there is none (a browser).
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { bootstrapState } from "../src/exports";
+import { VERSION } from "../src/version";
 
 const LOADER = Symbol.for("wcstack.ssr.loadState");
 const g = globalThis as any;
@@ -99,5 +100,47 @@ describe("サーバーの状態のローダー（ssr-snapshot プロトコルの
     expect(await turns()).toBeGreaterThan(without);
     delete g[LOADER];
     expect(await turns()).toBe(without);
+  });
+});
+
+describe("サーバーが描いたページは、ボリュームの状態がそろうまで、サーバーの HTML のまま（5.7）", () => {
+  const flush = (): Promise<void> => new Promise((ok) => setTimeout(ok, 5));
+  const cart = { lines: ["a", "b"], get title() { return `${this.lines.length} lines`; } };
+  /** A page the server drew: a text and a list that a volume's getter computes, and a text of the root's. */
+  async function open(volumes: string, attribute = "enable-ssr"): Promise<any> {
+    const page = document.createElement("div"), shadow = page.attachShadow({ mode: "open" });
+    shadow.innerHTML =
+      `<wcs-ssr version="${VERSION}"><script type="application/json">{"n":1,"cart":{"lines":["a","b"]}}</script></wcs-ssr>` +
+      `<wcs-state ${attribute} json='{"n":1}'></wcs-state>${volumes}<h1 data-wcs="textContent: cart.title">2 lines</h1><p data-wcs="textContent: n">1</p>`;
+    document.body.append(page);
+    await flush();
+    return { h1: shadow.querySelector("h1")!, el: shadow.querySelector("wcs-state") as any, volume: shadow.querySelector("[mount]") as any };
+  }
+
+  it("getter の値は、ボリュームのファイルが後から来ても、消えない", async () => {
+    let arrive!: (state: unknown) => void;
+    g[LOADER] = () => new Promise((ok) => (arrive = ok));
+    const { h1, el } = await open(`<wcs-state mount="cart" src="cart.js"></wcs-state>`);
+    expect([h1.textContent, el.bound]).toEqual(["2 lines", undefined]);
+    arrive(cart);
+    await flush();
+    expect([h1.textContent, el.bound]).toEqual(["2 lines", true]);
+    el.createState("writable", (s: any) => { s["cart.lines"] = ["a"]; });
+    await flush();
+    expect(h1.textContent).toBe("1 lines");
+  });
+
+  it("読み込めないボリュームも、setInitialState を待つボリュームも、ページを止めない", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    g[LOADER] = async () => { throw new Error("gone"); };
+    expect((await open(`<wcs-state mount="cart" src="cart.js"></wcs-state>`)).el.bound).toBe(true);
+    expect(error).toHaveBeenCalled();
+    for (const inner of ["", `<script type="application/json">{}</script>`]) expect((await open(`<wcs-state mount="cart">${inner}</wcs-state>`)).el.bound).toBe(true);
+  });
+
+  it("内側のスクリプトのボリュームも待つ。サーバーが描いたのでないページは待たない", async () => {
+    g[LOADER] = () => new Promise(() => {});
+    expect((await open(`<wcs-state mount="cart"><script type="module">export default {};</script></wcs-state>`)).el.bound).toBe(undefined);
+    expect((await open(`<wcs-state mount="cart" src="cart.js"></wcs-state>`, "data-x")).el.bound).toBe(true);
   });
 });
