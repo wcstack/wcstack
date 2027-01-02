@@ -840,7 +840,7 @@ function loadSchemaCore() {
     return cached;
 }
 
-var version = "5.6.0";
+var version = "5.7.0";
 var pkg = {
 	version: version};
 

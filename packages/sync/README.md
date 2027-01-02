@@ -114,7 +114,7 @@ A server that lacks one of these throws from `createSync`, with the name of what
 
 By default a page sends the query of its own address: `/lists?list=home` connects to `/sync?list=home`. `installSync({ params: () => ({ list: "home" }) })` sends another. What `$remote.url` itself says is not replaced.
 
-A page may be in several rooms (since 5.7 (not released yet)): each is a `<wcs-state mount="team" src="./state.js" remote-url="/sync?list=team">`, and is let in, cut and refused on its own ([how](https://github.com/wcstack/wcstack/blob/main/packages/state/README.md#several-rooms-on-one-page)). Rooms with another `state.js` are another `createSync()`, at an address of its own (`/sync/notes`) that your `upgrade` handler tells apart.
+A page may be in several rooms (since 5.7): each is a `<wcs-state mount="team" src="./state.js" remote-url="/sync?list=team">`, and is let in, cut and refused on its own ([how](https://github.com/wcstack/wcstack/blob/main/packages/state/README.md#several-rooms-on-one-page)). Rooms with another `state.js` are another `createSync()`, at an address of its own (`/sync/notes`) that your `upgrade` handler tells apart.
 
 Who signed out, was taken off the room, or has another role now is found at the next look. `sync.recheck()` looks at once: call it where you sign somebody out. While `authenticate` fails (its database is down), the connections it cannot vouch for are ended, and the pages come again.
 
@@ -141,7 +141,7 @@ With an `authenticate` of yours, each user has one instead, on all their devices
 
 ## `stores`
 
-The first argument is the value or the change, then comes the room (`null` with `room: false`). All may be async. Since 5.7 (not released yet) each gets an `AbortSignal` after the room: see [below](#a-store-that-does-not-answer).
+The first argument is the value or the change, then comes the room (`null` with `room: false`). All may be async. Since 5.7 each gets an `AbortSignal` after the room: see [below](#a-store-that-does-not-answer).
 
 | The path is | Functions |
 |---|---|
@@ -159,17 +159,17 @@ A list with `$listKeys` has the order of its store: `load` decides it. A new row
 
 `save` gets several rows at once: write them in one transaction. wcstack makes no table and changes none.
 
-Since 5.7 (not released yet) every list of objects needs the name of its key's field in `$listKeys`, a list in a row too (`"items.*.parts": "id"`). Without it `createSync` does not start: a change could land in another row.
+Since 5.7 every list of objects needs the name of its key's field in `$listKeys`, a list in a row too (`"items.*.parts": "id"`). Without it `createSync` does not start: a change could land in another row.
 
 ### A slow `find`
 
-Since 5.7 (not released yet) a search of one page keeps nobody else waiting. In one room `find` is called up to 8 times at once for what pages ask, and up to 8 times for what is read again after a change, so it must not count on being called alone: take a connection of your pool in each call.
+Since 5.7 a search of one page keeps nobody else waiting. In one room `find` is called up to 8 times at once for what pages ask, and up to 8 times for what is read again after a change, so it must not count on being called alone: take a connection of your pool in each call.
 
 Adding, removing or moving a row still waits until what the open pages ask has been read again, each different question once. With 40 different questions open and a `find` of 20 ms, that is about 100 ms. So give the fields pages filter and sort by an index.
 
 ### A store that does not answer
 
-The changes of a room are saved one after another, so one that is never answered (a dead connection, a lock) would stop the room. Since 5.7 (not released yet) a function of `stores` has `patience` seconds (30). After that:
+The changes of a room are saved one after another, so one that is never answered (a dead connection, a lock) would stop the room. Since 5.7 a function of `stores` has `patience` seconds (30). After that:
 
 - **A save is refused** (`sync.error`: `not saved: no answer`), and the changes behind it go on. Nobody knows whether it was done, so the path is read again with `load`, and again if the save ends after all: the pages are sent what is there. Until it has been read, nothing more is saved there.
 - **A room that cannot be loaded** is not opened. The pages come again by themselves.
@@ -193,7 +193,7 @@ The user may send the change again, so the same value or row may reach `save` tw
 | `recheck()` | Looks at every connection now |
 | `end(ms = 8000)` | Takes nobody in any more, tells the pages to come again, and waits for what is being saved |
 
-Options besides those above: `recheck` (5,000 ms; since 5.6 the connections are looked at spread over that time, not all in one moment), `patience` (how many seconds a function of `stores` may take: 30; since 5.7 (not released yet)), `idle` (how many seconds a room nobody is in stays open: 30, or 1,800 with `mode: "single"`), `most` (rooms at once: no limit, or 10,000), `history` (changes kept for a page that comes back: 1,000).
+Options besides those above: `recheck` (5,000 ms; since 5.6 the connections are looked at spread over that time, not all in one moment), `patience` (how many seconds a function of `stores` may take: 30; since 5.7), `idle` (how many seconds a room nobody is in stays open: 30, or 1,800 with `mode: "single"`), `most` (rooms at once: no limit, or 10,000), `history` (changes kept for a page that comes back: 1,000).
 
 For what is built on this package, `open(hub, room)` is called once for each room, when its stores have been read. It may `hub.bind` more to the hub, and gives a function that is called when the room is closed. `kept` names the shared paths that what it binds keeps.
 
@@ -239,7 +239,7 @@ Behind a proxy that ends TLS nothing changes: `origins` are the addresses that t
 
 - **Several processes.** A room lives in one. With more than one, send all of a room to the same one. It has not been tried on Cloudflare Workers.
 - **Add up what two people do at once.** `this.count++` sends the result, so one of two is lost. A method in `commands`, called with `$remoteCall`, runs on the server.
-- **Mix two edits of one text.** The later one stays. Since 5.7 (not released yet) `$remote.guard` refuses it instead for the paths you name, keeps both versions, and lets the person choose ([how](https://github.com/wcstack/wcstack/blob/main/packages/state/README.md#two-people-edit-one-text-guard)).
+- **Mix two edits of one text.** The later one stays. Since 5.7 `$remote.guard` refuses it instead for the paths you name, keeps both versions, and lets the person choose ([how](https://github.com/wcstack/wcstack/blob/main/packages/state/README.md#two-people-edit-one-text-guard)).
 - **Keep a change over a reload.** What is written while the page is offline is in its memory only (`sync.pending` says how many).
 - **Limit how often a page sends.** One change of a page is at most 1 MiB, and changes are done one after another; a limit on their number belongs in your server.
 - **Find a peer that vanished without a word.** Its room stays open until TCP or `authenticate` says otherwise. Ping from your server (`ws.ping()`, `idleTimeout` in Bun and Deno).

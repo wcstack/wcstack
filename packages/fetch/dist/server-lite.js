@@ -2382,7 +2382,7 @@ function doesNotScroll(element) {
 
 restore();
 
-var pkg = {"version":"5.6.0"};
+var pkg = {"version":"5.7.0"};
 
 /**
  * `@wcstack/fetch/server-lite` — `<wcs-fetch>` and its tags in a page @wcstack/server-lite draws without a DOM:

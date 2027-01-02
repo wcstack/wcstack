@@ -87,7 +87,7 @@ const config = store.config;
 const getConfig = store.getConfig;
 const setConfig = store.setConfig;
 
-var pkg = {"name":"@wcstack/storage","version":"5.6.0"};
+var pkg = {"name":"@wcstack/storage","version":"5.7.0"};
 
 // Single source of truth for the custom event names dispatched by StorageCore /
 // Storage. These names appear in two places that must stay in lock-step:

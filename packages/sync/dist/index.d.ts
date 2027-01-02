@@ -79,27 +79,27 @@ declare function fromWebSocket(ws: WebSocketLike): Socket;
 
 /**
  * An app's own functions as a Core the hub can keep a path with (`static stores` / `static tables`, docs/remote-state-design.md §5).
- * They get the room's name first or last, and need no class, no event and no table of ours.
+ * They get the room's name after what they are about, then a signal that says when they are not waited for any more, and need no class, no event and no table of ours.
  */
 
 /** A value, or a list without `$listKeys`: loaded and saved whole. `room` is null with `room: false`. */
 interface ValueStore {
-    load(room: any): Answer<unknown>;
-    save(value: any, room: any): unknown;
+    load(room: any, signal: AbortSignal): Answer<unknown>;
+    save(value: any, room: any, signal: AbortSignal): unknown;
 }
 /** A list with `$listKeys`: loaded whole, saved row by row. */
 interface RowStore {
-    load(room: any): Answer<any[]>;
-    save(changes: RowChanges, room: any): unknown;
+    load(room: any, signal: AbortSignal): Answer<any[]>;
+    save(changes: RowChanges, room: any, signal: AbortSignal): unknown;
 }
 /** A list of `$remote.windows`: only the rows somebody asks for are read. */
 interface TableStore {
-    find(query: Query, total: boolean, room: any): Answer<{
+    find(query: Query, total: boolean, room: any, signal: AbortSignal): Answer<{
         rows: any[];
         total: number | null;
     }>;
-    get(keys: (string | number)[], room: any): Answer<any[]>;
-    save(changes: RowChanges, room: any): unknown;
+    get(keys: (string | number)[], room: any, signal: AbortSignal): Answer<any[]>;
+    save(changes: RowChanges, room: any, signal: AbortSignal): unknown;
 }
 type Store = ValueStore | RowStore | TableStore;
 /** For a store to throw: the change is not taken, and whoever asked for it is told why. */
@@ -126,6 +126,11 @@ interface SyncOptions {
     kept?: readonly string[];
     /** Every how many ms each connection is looked at again: whether `authenticate` and `room` still let it in (5,000). */
     recheck?: number;
+    /**
+     * How many seconds a function of `stores` may take to answer (30). Then it is not waited for any more: a save is refused, and what is
+     * there is read again.
+     */
+    patience?: number;
     /** How many seconds a room nobody is in stays open (30; with `mode: "single"` 1,800). */
     idle?: number;
     /** How many rooms there may be at once (no limit; with `mode: "single"` 10,000). */

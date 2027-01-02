@@ -81,7 +81,7 @@ const SIGNED_OUT = 4401;
 const REFUSED = 4403;
 const TOO_MUCH = 4400;
 const FAILED = 4500;
-const AGAIN = 4503;
+const AGAIN$1 = 4503;
 /** What a page may say before its room is there. */
 const EARLY = 64;
 /**
@@ -109,7 +109,7 @@ class Socket {
             return;
         this.closed();
         // (the transport has codes of the protocol's own for a page that does not read)
-        this.host.close(code >= 3000 ? code : AGAIN);
+        this.host.close(code >= 3000 ? code : AGAIN$1);
     }
     on(type, listener) {
         this.listeners[type].push(listener);
@@ -148,17 +148,32 @@ function fromWebSocket(ws) {
 
 /**
  * An app's own functions as a Core the hub can keep a path with (`static stores` / `static tables`, docs/remote-state-design.md §5).
- * They get the room's name first or last, and need no class, no event and no table of ours.
+ * They get the room's name after what they are about, then a signal that says when they are not waited for any more, and need no class, no event and no table of ours.
  */
 /** For a store to throw: the change is not taken, and whoever asked for it is told why. */
 const refuse = (reason) => new Refusal(reason);
 /** ... : what is kept is not as it was read. The change is done again on top of what is there. */
 const stale = () => Object.assign(new Error("stale"), { stale: true });
 const declare = (name) => ({ protocol: "wc-bindable", version: 1, properties: [{ name, event: `wcs-sync:${name}` }] });
+/** A store that did not answer in time (`reason` is what the page is told). */
+const silent = () => Object.assign(new Error("a store did not answer in time"), { reason: "no answer" });
+/** After a store could not be read again: how long until the next try. */
+const AGAIN = 1000;
 /** One path of one room. */
 class Kept extends EventTarget {
+    room;
+    patience;
     /** One thing after another: what was read before a save does not come after it. */
     turn = Promise.resolve();
+    closed = false;
+    constructor(room, patience) {
+        super();
+        this.room = room;
+        this.patience = patience;
+    }
+    close() {
+        this.closed = true;
+    }
     next(fn) {
         const p = this.turn.then(fn);
         this.turn = p.catch(() => { });
@@ -167,98 +182,138 @@ class Kept extends EventTarget {
     say(name, detail) {
         this.dispatchEvent(new CustomEvent(`wcs-sync:${name}`, { detail }));
     }
-}
-/** Saves, and when the store says that it is stale, says with it what is there. */
-async function saving(save, reload) {
-    try {
-        await save();
+    /** What the app's function answers, or a throw when it takes too long. One that answers at once is not made to wait. */
+    within(fn, late) {
+        const stop = new AbortController(), r = fn(stop.signal);
+        if (typeof r?.then !== "function")
+            return r;
+        return new Promise((ok, no) => {
+            const timer = setTimeout(() => {
+                const e = silent();
+                no(e);
+                late?.(r);
+                stop.abort(e);
+            }, this.patience);
+            r.then(ok, no).finally(() => clearTimeout(timer));
+        });
     }
-    catch (e) {
-        if (e?.stale !== true)
-            throw e;
-        throw Object.assign(stale(), { value: await reload() });
-    }
-}
-class Whole extends Kept {
-    own;
-    room;
-    static wcBindable = declare("value");
-    static stores = { value: "save" };
-    value;
-    constructor(own, room) {
-        super();
-        this.own = own;
-        this.room = room;
-    }
-    read = async () => (this.value = await this.own.load(this.room));
-    load() {
-        return this.next(this.read);
-    }
-    changed() {
-        return this.next(async () => this.say("value", await this.read()));
-    }
-    save(value) {
-        return this.next(async () => {
-            await saving(() => this.own.save(value, this.room), this.read);
-            this.value = value;
+    /** A save that did not answer may have been done, or may still be: what is there is read again, now and when it answers after all. */
+    doubt = (answer) => {
+        this.reread();
+        answer.then(() => this.reread(), () => { });
+    };
+    reread() {
+        if (this.closed)
+            return;
+        this.changed().catch((e) => {
+            console.error(e);
+            const timer = setTimeout(() => this.reread(), AGAIN);
+            timer.unref?.();
         });
     }
 }
-class Rows extends Kept {
-    own;
-    room;
-    key;
-    static wcBindable = declare("rows");
-    static tables = { rows: { save: "save", ordered: true } };
-    rows = [];
-    constructor(own, room, key) {
-        super();
-        this.own = own;
-        this.room = room;
-        this.key = key;
-    }
-    read = async () => (this.rows = await this.own.load(this.room));
+/** What is loaded whole: a value, or the rows of a list. */
+class Loaded extends Kept {
+    /** Nobody knows what is there: a save did not answer, and it was not read again yet. */
+    unsure = false;
+    read = async () => {
+        this.had = await this.within((signal) => this.own.load(this.room, signal));
+        this.unsure = false;
+        return this.had;
+    };
     load() {
         return this.next(this.read);
     }
     changed() {
-        return this.next(async () => this.say("rows", await this.read()));
+        return this.next(async () => this.say(this.name, await this.read()));
+    }
+    put(save, done) {
+        const guessed = this.unsure;
+        return this.next(async () => {
+            // (nothing is written over what nobody has seen: read by now, the change is done on top of it)
+            if (this.unsure)
+                throw silent();
+            if (guessed)
+                throw Object.assign(stale(), { value: this.had });
+            try {
+                await this.within(save, (answer) => {
+                    this.unsure = true;
+                    this.doubt(answer);
+                });
+            }
+            catch (e) {
+                if (e?.stale !== true)
+                    throw e;
+                throw Object.assign(stale(), { value: await this.read() });
+            }
+            this.had = done();
+        });
+    }
+}
+class Whole extends Loaded {
+    own;
+    static wcBindable = declare("value");
+    static stores = { value: "save" };
+    name = "value";
+    had;
+    constructor(own, room, patience) {
+        super(room, patience);
+        this.own = own;
+    }
+    get value() {
+        return this.had;
+    }
+    save(value) {
+        return this.put((signal) => this.own.save(value, this.room, signal), () => value);
+    }
+}
+class Rows extends Loaded {
+    own;
+    key;
+    static wcBindable = declare("rows");
+    static tables = { rows: { save: "save", ordered: true } };
+    name = "rows";
+    had = [];
+    constructor(own, room, patience, key) {
+        super(room, patience);
+        this.own = own;
+        this.key = key;
+    }
+    get rows() {
+        return this.had;
     }
     save(changes) {
-        return this.next(async () => {
-            await saving(() => this.own.save(changes, this.room), this.read);
-            const by = new Map(this.rows.map((r) => [r[this.key], r]));
+        return this.put((signal) => this.own.save(changes, this.room, signal), () => {
+            const by = new Map(this.had.map((r) => [r[this.key], r]));
             for (const { key } of changes.del)
                 by.delete(key);
             for (const { row } of changes.put)
                 by.set(row[this.key], row);
-            this.rows = [...by.values()];
+            return [...by.values()];
         });
     }
 }
 /** (nothing of it is held here, so there is nothing to keep in order) */
 class Table extends Kept {
     own;
-    room;
     static wcBindable = declare("rows");
     static tables = { rows: { find: "find", get: "get", save: "save" } };
-    constructor(own, room) {
-        super();
+    constructor(own, room, patience) {
+        super(room, patience);
         this.own = own;
-        this.room = room;
     }
     async load() { }
     async changed() {
         this.say("rows");
     }
     find(query, total) {
-        return this.own.find(query, total, this.room);
+        return this.within((signal) => this.own.find(query, total, this.room, signal));
     }
     get(keys) {
-        return this.own.get(keys, this.room);
+        return this.within((signal) => this.own.get(keys, this.room, signal));
     }
     save(changes) {
-        return this.own.save(changes, this.room);
+        return this.within((signal) => this.own.save(changes, this.room, signal), this.doubt);
     }
 }
 /** What keeps `path`: by what the state says it is. */
@@ -269,7 +324,7 @@ function keeperOf(path, store, table, key) {
     const map = { [table || key ? "rows" : "value"]: path };
     return {
         path,
-        make: (room) => (table ? new Table(store, room) : key ? new Rows(store, room, key) : new Whole(store, room)),
+        make: (room, patience) => table ? new Table(store, room, patience) : key ? new Rows(store, room, patience, key) : new Whole(store, room, patience),
         bind: (hub, core) => void hub.bind(core, map),
     };
 }
@@ -302,12 +357,12 @@ const logger = {
     },
 };
 async function createSync(options) {
-    const { state, access, origins, stores = {}, unsaved = [], open, kept = [], recheck: every = 5000, history } = options;
+    const { state, access, origins, stores = {}, unsaved = [], open, kept = [], recheck: every = 5000, patience = 30, history } = options;
     const gate = gateOf(access, () => origins.some((o) => o.startsWith("https:"))), single = access.mode === "single", alone = gate.room === false;
     const { idle = single ? 1800 : 30, most = single ? 10_000 : Infinity } = options;
     // (a timer takes no more than 31 bits, and would run all the time with more)
-    if (!(every > 0 && every < 2 ** 31 && idle >= 0 && most > 0))
-        throw new Error("createSync: recheck, idle and most are numbers");
+    if (!(every > 0 && every < 2 ** 31 && patience > 0 && patience * 1000 < 2 ** 31 && idle >= 0 && most > 0))
+        throw new Error("createSync: recheck, patience, idle and most are numbers");
     if (!Array.isArray(origins) || !origins.length)
         throw new Error('createSync: origins is needed: the pages that may connect, as "https://shop.example"');
     for (const o of origins)
@@ -319,7 +374,7 @@ async function createSync(options) {
     const keepers = Object.entries(stores).map(([path, s]) => {
         const key = state.$listKeys?.[path];
         const k = keeperOf(path, s, trial.isTable(path), typeof key === "string" ? key : undefined);
-        k.bind(trial, k.make(null));
+        k.bind(trial, k.make(null, patience * 1000));
         return k;
     });
     const given = Object.keys(stores), loose = trial.loose([...given, ...kept]);
@@ -347,11 +402,16 @@ async function createSync(options) {
         spare.delete(name);
     }
     async function make(name) {
-        const hub = newHub(), cores = new Map(keepers.map((k) => [k.path, k.make(name === ONE ? null : name)]));
+        const hub = newHub(), cores = new Map(keepers.map((k) => [k.path, k.make(name === ONE ? null : name, patience * 1000)]));
         await Promise.all([...cores.values()].map((c) => c.load()));
         for (const k of keepers)
             k.bind(hub, cores.get(k.path));
-        const close = (await open?.(hub, name === ONE ? null : name)) || (() => { });
+        const more = await open?.(hub, name === ONE ? null : name);
+        const close = () => {
+            for (const c of cores.values())
+                c.close();
+            more?.();
+        };
         // (what it said of itself just now, it says again to the next one)
         hub.wrote = false;
         return { hub, cores, close, busy: 0, left: Date.now() };
@@ -430,7 +490,7 @@ async function createSync(options) {
         if (!allowed(from))
             return socket.close(REFUSED);
         if (ended)
-            return socket.close(AGAIN);
+            return socket.close(AGAIN$1);
         // (it is asked again later, when the request itself is long over)
         const req = new Request(from.url, { headers: [...from.headers] });
         const round = rounds, since = Date.now();
@@ -444,12 +504,12 @@ async function createSync(options) {
         catch (e) {
             if (!(e instanceof Full))
                 console.error(e);
-            return socket.close(e instanceof Full ? AGAIN : FAILED);
+            return socket.close(e instanceof Full ? AGAIN$1 : FAILED);
         }
         const { user, room } = entry;
         if (socket.over || ended) {
             leave(room, r);
-            return socket.close(AGAIN);
+            return socket.close(AGAIN$1);
         }
         const session = r.hub.session(user);
         const one = {
@@ -540,7 +600,7 @@ async function createSync(options) {
             if (i)
                 await nap(BREATH);
             for (const one of all.slice(i, i + wave))
-                one.end(AGAIN);
+                one.end(AGAIN$1);
         }
         while (Date.now() < until && [...rooms.values()].some((r) => !empty(r)))
             await nap(BREATH);
