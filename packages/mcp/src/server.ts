@@ -19,6 +19,7 @@ import type { ConsoleMessage } from "./consoleTap.js";
 import { SHOWN_VALUE_CHARS, type FireInit, type StateKey } from "./host.js";
 import type { Received, RequestAnswer } from "./network.js";
 import type { Report } from "./pagePort.js";
+import type { SharedAnswer } from "./remote.js";
 import type { ServerMessage } from "./streams.js";
 import type { Asked, OpenInit, Pages } from "./threads.js";
 import { VERSION } from "./version.js";
@@ -95,6 +96,7 @@ const INSTRUCTIONS = [
   "Then look at the state (state_describe, state_read), change it (state_write, state_call), act as a user would (dom_fire), and check what the page shows (dom_snapshot).",
   'There is no network: you are the server. What the page requests (a wcs-fetch, a fetch() in the state) waits in every answer\'s "requests" ("headers" and "body" are there when it has any) until you answer it with network_respond, so the page can be looked at while it loads. Only a GET for a file under the server\'s root is answered by itself, with the file.',
   'A connection that stays open — a wcs-sse or an EventSource, a wcs-ws or a WebSocket — waits there too, marked "opens": network_respond opens it (or refuses it, with "status" or "fail"), then network_send sends over it, and ends it. What the page sends over a WebSocket is in "received".',
+  'A WebSocket marked "remote" is that of the page\'s $remote, and has a protocol of its own, which is spoken for you: answer it with "shared", the values the server has for the paths it names ({} for those the page starts with), and "user", who the page\'s user is. The page\'s changes are then taken and its $remoteCall runs; with network_send, "shared" is what somebody else wrote, and "refuse" the reason the page\'s next changes are refused for.',
   'Every answer\'s "console" lists what the page printed since the last answer (empty: nothing) — @wcstack/state reports wiring mistakes there.',
   'Every answer\'s "changed" says what changed in the state since the last answer ({}: nothing), by path and with the value there now. Under "written": each path something wrote, a row\'s with its indexes ("todos.*.done [1]"). Under "unwritten": each top-level key whose value is not what it was though nothing wrote it — a getter that reads what was written, or a list changed in place, which neither the page nor a getter that reads it follows. A value that is long is named by its type, under "notShown". A path written and put back since is listed too.',
   'An answer has "location" when the page\'s address is not what it was (a router took a link over, a fragment, page_go), and "leaves" when a link, a form or the page\'s code asked for another page and no router took it over, or for this one again (a form whose submit nothing prevented): a browser would load it; here the page stays as it is (page_open opens one).',
@@ -104,6 +106,12 @@ const INSTRUCTIONS = [
   "Time passes between calls as it does for a user: what a debounce or a timer does since an answer is in the next one. page_wait lets more of it pass at once: the 300 ms of a debounce, the minute of a poll, the hours until a token expires.",
   "Only @wcstack/state, router, fetch, storage, debounce, timer, sse and websocket run here: the elements of another package (wcs-upload) stay undefined, and page_open lists those. The page's own scripts run as in a browser, in its order; page_open lists those that cannot run here, with why (\"scriptsNotRun\").",
 ].join(" ");
+
+/** What is said of a page's `$remote`, on answering its connection and while it is open. */
+const REMOTE = {
+  user: { description: 'For a connection marked "remote": who the page\'s user is to the server, as in its status: { "id": "ann", "role": "owner" }.' },
+  refuse: { type: ["string", "null"], description: 'For a connection marked "remote": refuses what the page changes or calls from now on, with this reason. null: takes it again.' },
+} as const;
 
 /** What `page_open` says of a page that asked for another address as it was loaded. */
 const LEFT = 'The page asked for this other address as it was loaded, so a browser would show that one and not what follows here: call page_open with it as "url".';
@@ -348,7 +356,7 @@ export function createMcpServer(pages: Pages): McpServer {
       title: "Answer a request of the page",
       description:
         'Answers a request listed in "requests" — by its "id" — as the page\'s server would, and waits for the page to follow. Leave a request unanswered to see the page while it loads; answer an older one after a newer one to see a late answer; a request the page gives up is listed once more, with "aborted": true. Opening a page forgets those of the one before. One marked "opens" is a connection: the answer opens it, without a body, and network_send sends over it; another "status" than 200, or "fail", refuses it.',
-      inputSchema: fromJsonSchema<{ id: number; dialog?: DialogAnswer } & RequestAnswer>({
+      inputSchema: fromJsonSchema<{ id: number; dialog?: DialogAnswer } & RequestAnswer & SharedAnswer>({
         type: "object",
         properties: {
           id: { type: "integer", description: 'The request\'s "id".' },
@@ -356,6 +364,8 @@ export function createMcpServer(pages: Pages): McpServer {
           body: { description: 'The body: any JSON value, sent as application/json. For another kind, a string, with its "content-type" in headers. Leave out for an empty one.' },
           headers: { type: "object", additionalProperties: { type: "string" }, description: "Response headers." },
           fail: { type: "boolean", description: "true: no answer comes, and the request fails as without a connection." },
+          shared: { type: "object", description: 'For a connection marked "remote": what the server has, by path: { "title": "Home", "items": [ … ] }. A path left out has what the page starts with (or had, when it connects again). Needed to have the page\'s $remote answered for you, if only as {}.' },
+          ...REMOTE,
           dialog: DIALOG,
         },
         required: ["id"],
@@ -370,7 +380,7 @@ export function createMcpServer(pages: Pages): McpServer {
       title: "Send over a connection of the page",
       description:
         'Sends a message over a connection that network_respond opened — an EventSource (wcs-sse) or a WebSocket (wcs-ws), by the "id" its request had — as the page\'s server would, and waits for the page to follow. Or ends it: "close" as the server does, "fail" as a lost connection. An EventSource connects again by itself after 3 s, and a wcs-ws with auto-reconnect when it was not closed with 1000: a new request, with a new id, is in a later answer.',
-      inputSchema: fromJsonSchema<{ id: number; dialog?: DialogAnswer; close?: boolean | number } & Omit<ServerMessage, "close">>({
+      inputSchema: fromJsonSchema<{ id: number; dialog?: DialogAnswer; close?: boolean | number } & Omit<ServerMessage, "close"> & SharedAnswer>({
         type: "object",
         properties: {
           id: { type: "integer", description: 'The connection\'s "id": its request\'s.' },
@@ -381,13 +391,15 @@ export function createMcpServer(pages: Pages): McpServer {
           close: { type: ["boolean", "integer"], description: "Ends the connection, after the data: true, or a WebSocket's close code (true is 1000)." },
           reason: { type: "string", description: "WebSocket only: the reason beside the close code." },
           fail: { type: "boolean", description: "true: the connection is lost, as when the network goes." },
+          shared: { type: "object", description: 'For a connection marked "remote": what somebody else wrote, by path: { "title": "Party" }. A list is given whole.' },
+          ...REMOTE,
           dialog: DIALOG,
         },
         required: ["id"],
       }),
     },
     ({ id, dialog, close, ...rest }) => {
-      const message: ServerMessage = { ...rest, ...(close === false || close === undefined ? {} : { close }) };
+      const message: ServerMessage & SharedAnswer = { ...rest, ...(close === false || close === undefined ? {} : { close }) };
       return answer(pages.ask({ call: "send", dialog }, id, message), () => ({ [message.close !== undefined || message.fail === true ? "ended" : "sent"]: id }));
     },
   );

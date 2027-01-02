@@ -49,6 +49,18 @@ export function isFile(path: string): boolean {
   }
 }
 
+/** The script @wcstack/app-server gives its pages: `<wcs-state>` with `$remote`, and the connection. There is no such file in an app. */
+export const APP_SERVER_SCRIPT = "/wcs-client.js";
+
+/** That script, as the package installed for the app has it (the one for `dev`, which says what is wrong), or `null`. */
+export function appServerScript(root: string): string | null {
+  for (let at = root; ; at = dirname(at)) {
+    const file = join(at, "node_modules/@wcstack/app-server/dist/client-dev.js");
+    if (isFile(file)) return file;
+    if (dirname(at) === at) return null;
+  }
+}
+
 /** A URL as a page names it, or `null` when it cannot be one. (`URL.parse()` is Node 22's.) */
 function urlOf(text: string, base: URL): URL | null {
   try {

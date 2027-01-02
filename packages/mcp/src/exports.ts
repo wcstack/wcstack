@@ -4,6 +4,7 @@ export type { PageCall, PageCalls, Report } from "./pagePort.js";
 export type { OpenedPage, StateKey, StateKeyKind, StateChange, CallResult, Returned, Position, Waited, Whereabouts, FireInit, FireResult, InvalidControl } from "./host.js";
 export type { Contents, DialogAnswer, StoredChange } from "./window.js";
 export type { PageRequest, RequestAnswer } from "./network.js";
+export type { SharedAnswer } from "./remote.js";
 export { createMcpServer, STATE_URI, MAX_RESULT_CHARS, MAX_CHANGES, MAX_REQUESTS, MAX_LIST_CHARS } from "./server.js";
 export type { Stored } from "./server.js";
 export { run, USAGE } from "./main.js";
