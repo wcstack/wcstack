@@ -97,13 +97,17 @@ describe("後付けの宣言（wcs/feature-not-installed）", () => {
 
 describe("$remote（後付け remote）", () => {
   it("後付けが無ければ、診断が名前を挙げて止める。サーバーが描くページでは止めない（描く側では共有しない）", async () => {
-    const { installFeatures } = await import("../src/hooks");
+    const { hooks, installFeatures } = await import("../src/hooks");
     const { diagnostics } = await import("../src/features/diagnostics");
     const { Engine } = await import("../src/engine");
     const { DirtyStrategy } = await import("../src/strategy/dirty");
     installFeatures([diagnostics]);
     const make = (): unknown => new Engine({ $remote: { paths: ["n"] }, n: 1 }, new DirtyStrategy());
     expect(make).toThrow("[wcs/feature-not-installed] $remote needs the add-on @wcstack/state/features/remote");
+    // (a volume's, when it grafts: the graft reports it)
+    const volume = (phase: "grafted" | "disconnected") => () => hooks.volume!(null as any, { state: { $remote: { paths: ["n"] } } } as any, phase);
+    expect(volume("grafted")).toThrow("$remote needs the add-on @wcstack/state/features/remote");
+    expect(volume("disconnected")).not.toThrow();
     document.documentElement.setAttribute("data-wcs-server", "");
     try {
       expect(make).not.toThrow();

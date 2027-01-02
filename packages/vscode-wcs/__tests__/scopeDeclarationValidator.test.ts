@@ -27,15 +27,13 @@ const diagnose = (html: string, locale = 'en') =>
   }));
 
 describe('ボリュームが拒む宣言（REJECTED）', () => {
-  it('$stream・$watch・$listKeys・$renderedCallback は wcs/volume-declaration（error）', () => {
+  it('$stream・$watch・$renderedCallback は wcs/volume-declaration（error）', () => {
     const found = diagnose(volume(`  $stream: { feed: { source: async function* () {} } },
   $watch: { total() {} },
-  $listKeys: { items: "id" },
   $renderedCallback() {},`));
     expect(found.map(d => [d.code, d.severity, d.text])).toEqual([
       [WcsDiagnosticCode.VolumeDeclaration, 'error', '$stream'],
       [WcsDiagnosticCode.VolumeDeclaration, 'error', '$watch'],
-      [WcsDiagnosticCode.VolumeDeclaration, 'error', '$listKeys'],
       [WcsDiagnosticCode.VolumeDeclaration, 'error', '$renderedCallback'],
     ]);
     expect(found[0].message).toContain('mount="cart"');
@@ -47,6 +45,10 @@ describe('ボリュームが拒む宣言（REJECTED）', () => {
     const [d] = diagnose(volume(`  $watch: { total() {} },`), 'ja');
     expect(d.message).toContain('接ぎ木を拒んで console.error で報告します');
     expect(d.message).toContain('root の state に宣言してください');
+  });
+
+  it('部屋の state.js はそのまま置ける: $remote と $listKeys はボリュームのもの（@wcstack/state 5.7）', () => {
+    expect(diagnose(volume(`  $remote: { paths: ["items"], status: "sync" },\n  $listKeys: { items: "id" },`))).toEqual([]);
   });
 
   it('値が undefined のリテラルは宣言なし扱い（ランタイムは state[key] !== undefined で判定する）', () => {

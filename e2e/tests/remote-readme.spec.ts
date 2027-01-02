@@ -62,18 +62,19 @@ export const app = (req, res) => {
   res.writeHead(200, { "content-type": types[from.split(".").pop()] ?? "text/plain" }).end(readFileSync(from));
 };
 `;
-const html = (script: string, body = ""): string => `<!DOCTYPE html>
+const ROOT_STATE = `<wcs-state src="./state.js"></wcs-state>
+<output id="sync" data-wcs="textContent: sync.state"></output><p id="error" data-wcs="textContent: sync.error"></p>`;
+const html = (script: string, body = "", state = ROOT_STATE): string => `<!DOCTYPE html>
 <meta charset="utf-8"><link rel="icon" href="data:,">
 <script type="importmap">${JSON.stringify({
   imports: {
     "@wcstack/state/core": "/packages/state/dist/split/core.js",
-    ...Object.fromEntries(["list-keys", "remote", "script-guard"].map((f) => [`@wcstack/state/features/${f}`, `/packages/state/dist/split/features/${f}.js`])),
+    ...Object.fromEntries(["list-keys", "remote", "scopes", "script-guard"].map((f) => [`@wcstack/state/features/${f}`, `/packages/state/dist/split/features/${f}.js`])),
     "@wcstack/sync/client": "/packages/sync/dist/client.esm.js",
   },
 })}</script>
 <script type="module">${script}</script>
-<wcs-state src="./state.js"></wcs-state>
-<output id="sync" data-wcs="textContent: sync.state"></output><p id="error" data-wcs="textContent: sync.error"></p>${body}`;
+${state}${body}`;
 const LIST = `
 <input id="title" data-wcs="value#onchange: title">
 <input id="draft" data-wcs="value: draft"><button id="add" data-wcs="onclick: add">Add</button>
@@ -103,6 +104,38 @@ const servers = {
       "\nserver.listen(process.env.PORT, () => console.log('up'));",
     "index.html": html(block("state", HAND, "installRemote((url"), LIST),
   }),
+};
+
+// 「1 つのページに、いくつもの部屋」: README の HTML を、そのまま。サーバーは @wcstack/sync で、2 つの部屋（hard: 入れない部屋）
+const ROOMS = {
+  "board.js": `export default {
+  $remote: { paths: ["title", "items"], status: "sync" }, $listKeys: { items: "id" }, title: "", items: [], sync: null, draft: "",
+  add() { this.items = this.items.concat({ id: this.draft, text: this.draft }); this.draft = ""; },
+};`,
+  "server.js": `import http from "node:http";
+import { WebSocketServer } from "ws";
+import { createSync, toRequest } from "@wcstack/sync";
+import definition from "./board.js";
+import { app } from "./app.js";
+const kept = {}, store = (path, empty) => ({ load: (room) => kept[room + path] ?? empty(room), save: (v, room) => void (kept[room + path] = v) });
+const sync = await createSync({
+  state: definition, origins: [process.env.ORIGIN],
+  access: {
+    authenticate: () => ({ user: { id: "u" } }),
+    room: (user, params) => (params.get("room") === "mine" && params.has("nobody") ? null : params.get("room")),
+    shape: (t) => ({ title: t.text(50), items: t.list({ id: t.text(50), text: t.text(50) }, 50) }), write: ["title", "items"],
+  },
+  stores: { title: store("title", (room) => "the room " + room), items: store("items", () => []) },
+});
+const server = http.createServer(app);
+const sockets = new WebSocketServer({ noServer: true });
+server.on("upgrade", (incoming, socket, head) => sockets.handleUpgrade(incoming, socket, head, (ws) => sync.connect(toRequest(incoming), ws)));
+server.listen(process.env.PORT, () => console.log("up"));`,
+  "index.html": html(
+    yours(block("sync", SYNC, "installSync();"), { "[listKeys, scriptGuard, remote]": "[listKeys, scriptGuard, scopes, remote]" }) + '\nimport scopes from "@wcstack/state/features/scopes";',
+    '<input data-wcs="value: team.draft"><button data-wcs="onclick: team.add">Add</button><b data-wcs="textContent: mine.items.length"></b><i data-wcs="textContent: mine.sync.state"></i>',
+    block("state", "### Several rooms on one page", "remote-url"),
+  ),
 };
 
 let dir: string, origin: string, server: ChildProcess | undefined, said = "";
@@ -321,4 +354,25 @@ test("guard の README の例: 二人が打った文章は、どちらも失わ�
   await bob.click("button:has-text('Use mine')");
   for (const p of [ann, bob]) await expect(p.locator("textarea")).toHaveValue(`bob: ${more[1]}`);
   expect(errors).toEqual([]);
+});
+
+test("1 つのページに 2 つの部屋の README の例: 同じ state.js が、それぞれの部屋につながる。入れない部屋は、ほかの部屋を止めない", async ({ browser }) => {
+  await serve(ROOMS);
+  const errors: string[] = [], enter = async (query = ""): Promise<Page> => {
+    const page = await (await browser.newContext()).newPage();
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => void (["warning", "error"].includes(m.type()) && errors.push(m.text())));
+    await page.goto(`${origin}/${query}`);
+    await expect(page.locator("small")).toHaveText("live");
+    return page;
+  };
+  const [a, b] = [await enter(), await enter("?nobody=1")];
+  await expect(a.locator("h2")).toHaveText(["the room team", "the room mine"]);
+  await expect(b.locator("i")).toHaveText("refused");
+  await expect(b.locator("h2")).toHaveText(["the room team", ""]);
+  await a.locator("input").fill("milk");
+  await a.locator("button").click();
+  for (const page of [a, b]) await expect(page.locator("li")).toHaveText(["milk"]);
+  await expect(a.locator("b")).toHaveText("0");
+  expect(errors.filter((e) => !e.includes("WebSocket"))).toEqual([]);
 });

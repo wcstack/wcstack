@@ -7,12 +7,13 @@
  * - unseen / not in refused: （`guard` のとき）見ていない値の上には書かず、断られた値は `refused` に残る
  * - torn / not theirs: 他人が先に書いた所では、選ぶまで自分の書いたものが画面に残り、その隣の相手の版は、いつも今のもの
  * - went back: 画面は、古い値に戻らない
+ * - spilled: （`rooms` のとき: 状態は 1 つのページのボリュームで、隣に同じ state.js の別の部屋がある）その部屋の外には、何も書かない
  * - stuck / differs: 最後には落ち着き、どのページも保存されたものと同じになる
  *
  * `$remote` に機能を足すときは、先に、その手順と規則をここに足す（docs/verification-practices-study.md §4.12）。
  */
 import { createSync, refuse, stale } from "../src/exports";
-import { dial, mount, tick } from "./pages";
+import { dial, mount, mountRooms, tick } from "./pages";
 
 const J = JSON.stringify,
   copy = <T>(v: T): T => (v === undefined ? v : JSON.parse(J(v)));
@@ -21,6 +22,8 @@ export interface Config {
   list: "rows" | "grid";
   /** `$remote.guard` on what is edited. */
   guard?: boolean;
+  /** The state is a volume of the page, and the same state.js is there again for another room, whose server never answers. */
+  rooms?: boolean;
   /** A defect put between the page and the server, for the tests of this model. */
   defect?: "another row" | "silent refusal";
 }
@@ -189,6 +192,7 @@ export async function play(config: Config, steps: Step[], trace?: string[]): Pro
   }
   const links: (Link | null)[] = [null, null];
   dial((url, onPatch, onClose) => {
+    if (url === "beside") return { close() {}, invoke: () => new Promise(() => {}) };
     const who = Number(url);
     if (!hub) return (setTimeout(() => onClose(1006)), { close() {}, invoke: () => new Promise(() => {}) });
     const s = hub.session({ id: "u" }),
@@ -246,7 +250,13 @@ export async function play(config: Config, steps: Step[], trace?: string[]): Pro
   const pages = [0, 1].map((i) => {
     const d = definition();
     d.$remote.url = String(i);
-    return { ...mount(d), shown: new Map<string, string[]>() };
+    const shown = new Map<string, string[]>();
+    if (!config.rooms) return { ...mount(d), shown, spilled: () => false };
+    const beside = definition();
+    beside.$remote.url = "beside";
+    const { e, rooms } = mountRooms({ mine: d, beside }),
+      was = J(rooms.beside.t);
+    return { ...rooms.mine, shown, spilled: () => J(rooms.beside.t) !== was || J([Object.keys(e.target), Object.keys((e.target as any).rooms)]) !== '[["rooms"],["mine","beside"]]' };
   });
   // ---- the laws that hold at every moment
   let bad: string | null = null;
@@ -265,6 +275,7 @@ export async function play(config: Config, steps: Step[], trace?: string[]): Pro
       if (new Set(ids).size !== ids.length) broken(`twice: ${name}: ${ids}`);
     }
     pages.forEach((p, i) => {
+      if (p.spilled()) broken(`spilled: page ${"AB"[i]} has something outside its room`);
       const err = p.t.st?.error ?? null;
       if (err !== null)
         for (const [who, ops] of heard) if (who === i) for (const w of writes) if (w.page === i && ops.includes(`"${w.token}"`)) w.told = true;

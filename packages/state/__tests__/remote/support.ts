@@ -8,6 +8,9 @@ import { listKeys } from "../../src/features/list-keys";
 import { recursion } from "../../src/features/recursion";
 import { temporal } from "../../src/features/temporal";
 import { scriptGuard } from "../../src/features/script-guard";
+import { scopes } from "../../src/features/scopes";
+import { claimVolume, rootEngineCreated } from "../../src/scopes/volume";
+import type { Claimed } from "../../src/hooks";
 import { installRemote, remote } from "../../src/features/remote";
 
 export const J = JSON.stringify;
@@ -96,17 +99,32 @@ export function connectWire(): void {
   });
 }
 
+/** Where `page` puts a state: at the root, or as a volume mounted there (client.volume.test.ts). */
+export const place = { mount: null as string | null };
+/** `<wcs-state mount>` on a root node of its own, without the element: its state grafts when the root's engine is made. */
+export function volume(root: Node, mount: string, state: any, more: Record<string, string> = {}): { el: any; claimed: Claimed } {
+  const attributes: Record<string, string> = { mount, ...more };
+  const el = { isConnected: true, phase() {}, getAttribute: (n: string) => attributes[n] ?? null, hasAttribute: (n: string) => n in attributes, constructor: {} };
+  const claimed = claimVolume(el as any, root)!;
+  void claimed.start(copyState(state), () => {});
+  return { el, claimed };
+}
 let installed = false;
 /** A page's engine: what `<wcs-state>` makes, without the element. */
 export function page(definition: any, connected = true): { e: Engine; s: any; drain(): void; connect(): void; stop(): void } {
   if (!installed) {
     installed = true;
-    installFeatures([temporal, listKeys, recursion, scriptGuard, remote]);
+    // (scopes reads the element of a root: these have none)
+    installFeatures([temporal, listKeys, recursion, scriptGuard, ...(place.mount ? [scopes] : []), remote]);
     connectWire();
   }
-  const e = new Engine(copyState(definition), new DirtyStrategy());
-  hooks.element!(e, "mounting");
-  const p = { e, s: e.proxy as any, drain: () => e.drain(), connect: () => hooks.element!(e, "connected"), stop: () => hooks.element!(e, "disconnected") };
+  const root = {} as Node, at = place.mount;
+  let chroot: any;
+  if (at) volume(root, at, Object.defineProperty(copyState(definition), "$connectedCallback", { value() { chroot = this; } }));
+  const e = new Engine(copyState(at ? { beside: 1 } : definition), new DirtyStrategy());
+  if (at) rootEngineCreated(e, root);
+  else hooks.element!(e, "mounting");
+  const p = { e, s: chroot ?? (e.proxy as any), drain: () => e.drain(), connect: () => hooks.element!(e, "connected"), stop: () => hooks.element!(e, "disconnected") };
   if (connected) p.connect();
   return p;
 }

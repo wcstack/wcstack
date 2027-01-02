@@ -30,18 +30,19 @@ function isGetter(target: object, name: string): boolean {
   return false;
 }
 
-function declare(engine: Engine, target: Record<string, any>): void {
-  const decl = target.$listKeys;
-  const keys = new Map<Pattern, KeyOf>();
+/** The keys `target` declares; a volume's (`state`, mounted `at`) beside what is declared already. */
+function declare(engine: Engine, target: Record<string, any>, state = target, at = ""): void {
+  const decl = state.$listKeys;
+  const keys = at ? keysByTarget.get(target)! : new Map<Pattern, KeyOf>();
   if (decl !== undefined) {
     if (decl === null || typeof decl !== "object") raiseError("$listKeys must be an object mapping list paths to a key field or function.");
     for (const path of Object.keys(decl)) {
       const key = decl[path];
-      if (typeof key === "string") keys.set(engine.pattern(path), (row) => row[key]);
-      else if (typeof key === "function") keys.set(engine.pattern(path), key as KeyOf);
-      else raiseError(`$listKeys "${path}" must be a field name or a function.`);
+      const name = typeof key === "string";
+      if (!name && typeof key !== "function") raiseError(`$listKeys "${path}" must be a field name or a function.`);
+      keys.set(engine.pattern(at + path), name ? (row) => row[key] : key);
       // a getter's list is never assigned: the declaration would do nothing (docs/seam-apps.md, counter-assist)
-      if (isGetter(target, path)) console.warn(`[@wcstack/state] [wcs/list-keys-getter] $listKeys "${path}" names a getter: rows are kept when an array is assigned to the path, and a getter's list is never assigned, so the declaration does nothing. Name the path the list is assigned to (the one the getter reads).`);
+      if (isGetter(state, path)) console.warn(`[@wcstack/state] [wcs/list-keys-getter] $listKeys "${path}" names a getter, whose list is never assigned: the declaration does nothing. Name the path it reads, where the list is assigned.`);
     }
   }
   keysByTarget.set(target, keys);
@@ -123,6 +124,9 @@ export const listKeys: Feature = {
   hooks,
   install(): void {
     hooks.declare = chain(hooks.declare, declare);
+    hooks.volume = chain(hooks.volume, (engine, v, phase) => {
+      if (phase === "grafted") declare(engine, engine.target, v.state!, `${v.path}.`);
+    });
     hooks.beforeWrite = first(handled, hooks.beforeWrite, beforeWrite);
   },
 };

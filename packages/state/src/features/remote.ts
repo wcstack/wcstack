@@ -14,7 +14,8 @@ import { chain, first, hooks, known, requireFeature, type Feature } from "../hoo
 import { raiseError } from "../parser/raiseError";
 import { apply, CHANGED, clone, DECLARATION, marks, same, type Op, valueAt } from "../remote/doc";
 export { DECLARATION } from "../remote/doc";
-import { patternOf, Replica } from "../remote/replica";
+import { dig } from "../remote/paths";
+import { patternOf, Replica, type Side } from "../remote/replica";
 
 /** (called by the name in quotes: the build shortens the engine's own `invoke`) */
 export interface Link {
@@ -60,6 +61,7 @@ const put = (e: Entry, ops: readonly Op[]): void => void (e.ops = e.ops.map((o) 
 const spot = (x: any): string => JSON.stringify([x["path"], x["keys"]]);
 
 class Client {
+  private readonly decl: any;
   private link: Link | null = null;
   private live = false;
   private rev = 0;
@@ -80,29 +82,36 @@ class Client {
   private waits = 0;
   readonly rep: Replica;
   constructor(
-    readonly engine: Engine,
-    private readonly decl: any,
+    readonly engine: Side,
+    state: any,
+    at: string,
+    /** The `<wcs-state>` it is for: its `remote-url` is the connection of a state.js several of them load. */
+    readonly el: Element | null,
   ) {
+    const decl = (this.decl = state.$remote);
     // a window: the rows of a table on the server that the state at `query` names
     const windows: [string, any][] = Object.entries(decl["windows"] ?? {});
     this.windows = windows.map(([list, w]) => ({ list, query: w["query"], last: null }));
     this.rep = new Replica(
       engine,
-      engine.target,
+      state,
       [
         ...(decl["paths"] ?? []),
         ...windows.flatMap(([l, w]) => (w["total"] ? [l, w["total"]] : [l])),
       ],
       false,
+      null,
+      at,
     );
     // the page a server drew: its values are the agreed ones, at this change (the ssr add-on has put them in the state)
-    const at = decl["status"] && engine.target[decl["status"]]?.["at"];
-    if (at) {
-      [this.run, this.rev] = at;
+    const drawn = decl["status"] && engine.target[decl["status"]]?.["at"];
+    if (drawn) {
+      [this.run, this.rev] = drawn;
       this.user = engine.target[decl["status"]]["user"] ?? null;
     }
   }
   start(): void {
+    if (this.running) return;
     this.running = true;
     globalThis.addEventListener?.("pagehide", this.release);
     this.dial();
@@ -115,6 +124,11 @@ class Client {
     this.link?.close();
     this.link = null;
     this.live = false;
+  }
+  /** A volume's element left the page: the state stays, and says that nobody keeps it equal. */
+  rest(): void {
+    this.stop();
+    this.status();
   }
   /** What `error` is about: the places of the change that was refused, or a name of its own. It stays until that goes well. */
   private about: string[] = [];
@@ -158,7 +172,7 @@ class Client {
   private dial(): void {
     this.status(undefined, "connecting");
     const link: Link = (this.link = connect!(
-      this.decl["url"] ?? "/wcs-state",
+      this.el?.getAttribute("remote-url") ?? this.decl["url"] ?? "/wcs-state",
       DECLARATION,
       (p) => {
         if (p && this.link === link) this.patch(p);
@@ -452,29 +466,64 @@ class Client {
   }
 }
 
-const clients = new WeakMap<Engine, Client>();
+/** The connections of a page, by where the state they keep equal is: "" the root's, `"board."` a volume's. */
+const clients = new WeakMap<Engine, Map<string, Client>>();
+const all = (engine: Engine): Iterable<Client> => clients.get(engine)?.values() ?? [];
+/** The engines whose `<wcs-state>` is in the page, its `$connectedCallback` done: a volume that comes now connects at once. */
+const up = new WeakSet<Engine>();
+
+function join(engine: Engine, side: Side, state: any, at: string, el: any): void {
+  const decl = state.$remote;
+  if (!decl) return;
+  if (!connect || !(Array.isArray(decl["paths"]) || decl["windows"]))
+    raiseError("$remote needs paths or windows, and installRemote(connect).");
+  // (what others write is shown here: a URL of theirs must not run)
+  requireFeature("script-guard", "$remote");
+  clients.set(engine, (clients.get(engine) ?? new Map()).set(at, new Client(side, state, at, el)));
+}
+
 export const remote: Feature = {
   name: "remote",
   hooks,
   install(): void {
     hooks.element = chain(hooks.element, (engine, phase) => {
-      const decl = engine.target.$remote;
-      if (phase === "mounting" && decl) {
-        if (!connect || !(Array.isArray(decl["paths"]) || decl["windows"]))
-          raiseError("$remote needs paths or windows, and installRemote(connect).");
-        // (what others write is shown here: a URL of theirs must not run)
-        requireFeature("script-guard", "$remote");
-        clients.set(engine, new Client(engine, decl));
+      if (phase === "mounting") join(engine, engine, engine.target, "", engine.element);
+      if (phase === "connected") {
+        up.add(engine);
+        // (a volume's element may have left the page before)
+        for (const c of all(engine)) if (c.el?.isConnected !== false) c.start();
       }
-      if (phase === "connected") clients.get(engine)?.start();
-      if (phase === "disconnected") clients.get(engine)?.stop();
+      if (phase === "disconnected") {
+        up.delete(engine);
+        for (const c of all(engine)) c.stop();
+      }
     });
-    hooks.written = chain(hooks.written, (engine, p, row) => clients.get(engine)?.rep.written(p, row));
-    hooks.drained = chain(hooks.drained, (engine) => clients.get(engine)?.flush());
-    // `await this.$remoteCall("checkout", …)`
-    hooks.dollar = first(known, hooks.dollar, (engine, k) =>
-      k === "$remoteCall" ? (name: string, ...a: unknown[]) => clients.get(engine)!.call(name, a) : undefined,
-    );
+    hooks.volume = chain(hooks.volume, (engine, v, phase) => {
+      const at = `${v.path}.`;
+      // (the volume's part of the tree as its state.js knows it: paths, rows and refusals are the same as at the root)
+      if (phase === "grafted")
+        join(engine, {
+          get target() { return dig(engine.target, v.path); },
+          proxy: v.chroot as any,
+          pattern: (p) => engine.pattern(at + p),
+          readData: (p, row) => engine.readData(p, row),
+          drain: () => engine.drain(),
+        }, v.state, at, v.el);
+      const c = clients.get(engine)?.get(at);
+      if (phase === "disconnected") c?.rest();
+      else if (up.has(engine) && v.el.isConnected) c?.start();
+    });
+    hooks.written = chain(hooks.written, (engine, p, row) => {
+      for (const c of all(engine)) c.rep.written(p, row);
+    });
+    hooks.drained = chain(hooks.drained, (engine) => {
+      for (const c of all(engine)) c.flush();
+    });
+    // `await this.$remoteCall("checkout", …)`: the server of the state it is written in; a volume without one asks the root's
+    hooks.dollar = first(known, hooks.dollar, (engine, k, at) => {
+      const of = clients.get(engine);
+      return k === "$remoteCall" ? (name: string, ...a: unknown[]) => (of!.get(`${at}.`) ?? of!.get("")!).call(name, a) : undefined;
+    });
   },
 };
 export function installRemote(c: Connect): void {

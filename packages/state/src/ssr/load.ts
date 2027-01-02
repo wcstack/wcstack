@@ -7,7 +7,9 @@
  * Here and not in the core: only a server installs the loader, and a page without one calls the
  * element's own `loadState` directly, in the same turn as without this add-on.
  */
+import { config } from "../config";
 import { WcsState } from "../element";
+import { isServer } from "./ssr";
 
 type State = Record<string, any>;
 type Load = () => Promise<State>;
@@ -21,8 +23,25 @@ export function installStateLoader(): void {
   const own = proto.loadState;
   proto.loadState = function (this: WcsState): Promise<State> {
     const load = (globalThis as any)[LOADER] as Loader | undefined;
-    return load === undefined ? own.call(this) : ask(this, load).then((state) => state ?? own.call(this));
+    const state = load === undefined ? own.call(this) : ask(this, load).then((state) => state ?? own.call(this));
+    loads.set(this, state);
+    return this.hasAttribute("enable-ssr") && !isServer() ? mounted(this, state) : state;
   };
+}
+
+/** What each `<wcs-state>` loads. */
+const loads = new WeakMap<Element, Promise<State>>();
+
+/**
+ * The state of a root whose page a server drew, once its volumes' states are there too: the root takes the server's rows and texts
+ * over at once, and the ones a volume's getters draw were blank until its file came. The server's HTML stays as it is meanwhile.
+ * One that loads nothing of its own (`setInitialState()`) is not waited for, and one that fails is reported as ever.
+ */
+async function mounted(el: WcsState, state: Promise<State>): Promise<State> {
+  await state;
+  const volumes = [...(el.getRootNode() as ParentNode).querySelectorAll(`${config.tagNames.state}[mount]`)];
+  await Promise.allSettled(volumes.map((v) => (v.matches("[src],[state],[json]") || v.querySelector('script[type="module"]')) && loads.get(v)));
+  return state;
 }
 
 /** The element's sources in its own order (element.ts, `loadState`): `state`, `src`, `json`, the inline script. */

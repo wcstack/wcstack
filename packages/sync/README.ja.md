@@ -114,6 +114,8 @@ SQLite で動く例: [`examples/shared-list`](https://github.com/wcstack/wcstack
 
 何も書かなければ、ページは自分の URL の検索部を送ります。`/lists?list=home` は `/sync?list=home` につなぎます。`installSync({ params: () => ({ list: "home" }) })` で別のものを送れます。`$remote.url` に書いてある名前は置き換わりません。
 
+1 つのページが、いくつもの部屋に入れます（5.7（未リリース）から）。それぞれを `<wcs-state mount="team" src="./state.js" remote-url="/sync?list=team">` と書きます。入れるか、切れたか、断られたかは、部屋ごとに別です（[書き方](https://github.com/wcstack/wcstack/blob/main/packages/state/README.ja.md#1-つのページにいくつもの部屋)）。別の `state.js` の部屋には、`createSync()` をもう 1 つ作り、別の番地（`/sync/notes`）にして、`upgrade` の処理で分けます。
+
 サインアウトした人、部屋から外れた人、役割の変わった人は、次の見直しで分かります。`sync.recheck()` はすぐに見直します。サインアウトの処理で呼んでください。`authenticate` が失敗している間（そのデータベースが落ちているなど）は、だれか確かめられない接続を切り、ページは後でまた来ます。
 
 ### `sync.state` がページに伝えること

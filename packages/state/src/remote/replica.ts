@@ -9,6 +9,9 @@ import { dig, Paths, plant, under, type Partial } from "./paths";
 
 export const patternOf = (at: readonly Step[]): string => at.map((s) => (typeof s === "string" ? s : "*")).join(".");
 
+/** What a replica needs of an engine: the engine, or the part of it a volume's state is (`features/remote.ts`). */
+export type Side = Pick<Engine, "target" | "proxy" | "pattern" | "readData" | "drain">;
+
 export class Replica {
   /** The shared part of the state, as last agreed. */
   agreed: Record<string, any>;
@@ -18,11 +21,13 @@ export class Replica {
   /** Writing what the other side sent: not to be sent back. */
   private quiet = false;
   constructor(
-    readonly engine: Engine,
+    readonly engine: Side,
     target: any,
     paths: readonly string[],
     private readonly server: boolean,
     gate: Paths["gate"] = null,
+    /** Where the engine's patterns have this state: `"board."`, a volume's mount path; the paths here are the state's own. */
+    private readonly at = "",
   ) {
     for (const [path, k] of Object.entries(target.$listKeys ?? {})) if (typeof k === "string") this.keyed.set(path, k);
     this.paths = new Paths(paths, this.keyed);
@@ -53,12 +58,16 @@ export class Replica {
       return o;
     });
   }
+  /** The state's own path of a pattern ("": the mount path itself, which is above all of them). */
+  private own(p: Pattern): string {
+    return p.path.slice(this.at.length);
+  }
   written(p: Pattern, row: StateRow | null): void {
-    if (this.quiet || p.getter || p.setter || p.underGetter) return;
-    if (this.paths.cover(p.path) === "no") return;
+    if (this.quiet || p.getter || p.setter || p.underGetter || !`${p.path}.`.startsWith(this.at)) return;
+    if (this.paths.cover(this.own(p)) === "no") return;
     // (a position names another row once somebody else took one away: a list without a key is written whole)
     let whole: Pattern | null = null;
-    for (let q: Pattern | null = p; q; q = q.parent) if (q.last === "*" && !this.keyed.has(q.parent!.path)) whole = q.parent;
+    for (let q: Pattern | null = p; q; q = q.parent) if (q.last === "*" && !this.keyed.has(this.own(q.parent!))) whole = q.parent;
     if (whole) return this.touch(whole, rowAt(row, whole.depth));
     this.touch(p, row);
     // a row replaced whole may have another key
@@ -72,7 +81,7 @@ export class Replica {
   private address(p: Pattern, row: StateRow | null): Step[] | null {
     const out: Step[] = [];
     let depth = 0;
-    for (const s of p.path.split(".")) {
+    for (const s of this.own(p).split(".")) {
       if (s !== "*") {
         out.push(s);
         continue;
@@ -80,7 +89,7 @@ export class Replica {
       const r = rowAt(row, ++depth);
       if (!r || !r.alive) return null;
       // (`written` goes no further than a list without a key)
-      const f = this.keyed.get(r.list.pattern.path)!;
+      const f = this.keyed.get(this.own(r.list.pattern))!;
       out.push([f, (r.item as any)?.[f]]);
     }
     return out;
@@ -91,13 +100,14 @@ export class Replica {
     const lists = new Set<string>();
     // a write above shared paths is a write of each of them
     for (const [p, rows] of [...this.touchedAt]) {
-      if (this.paths.cover(p.path) !== "above") continue;
+      const path = this.own(p);
+      if (this.paths.cover(path) !== "above") continue;
       this.touchedAt.delete(p);
-      if (p.depth === 0) for (const f of this.paths.fixed) if (under(f, p.path)) this.touch(this.engine.pattern(f), null);
+      if (p.depth === 0) for (const f of this.paths.fixed) if (under(f, path)) this.touch(this.engine.pattern(f), null);
       for (const u of this.paths.partial) {
-        if (!under(u.path, p.path)) continue;
+        if (!under(u.path, path)) continue;
         // (an object of a row the page has is written; the row itself, or the list, is loaded)
-        if (!this.server && p.path.startsWith(`${u.list}.*.`)) for (const row of rows) this.touch(this.engine.pattern(u.path), row);
+        if (!this.server && path.startsWith(`${u.list}.*.`)) for (const row of rows) this.touch(this.engine.pattern(u.path), row);
         else lists.add(u.list);
       }
     }
@@ -113,10 +123,11 @@ export class Replica {
         }
     // (such a list as a whole: a page loaded it, what $listKeys wrote into its rows too; the server's goes out by `fields`)
     for (const p of [...this.touchedAt.keys()])
-      if (this.paths.partial.some((u) => lists.has(u.list) && under(p.path, u.path))) this.touchedAt.delete(p);
+      if (this.paths.partial.some((u) => lists.has(u.list) && under(this.own(p), u.path))) this.touchedAt.delete(p);
     for (const p of [...this.touchedAt.keys()].sort((a, b) => a.path.split(".").length - b.path.split(".").length)) {
       for (const row of this.touchedAt.get(p)!) {
-        const at = this.address(p, row);
+        const at = this.address(p, row),
+          path = this.own(p);
         if (!at) continue;
         const id = at.map((s) => JSON.stringify(s) + "/").join("");
         if (whole.some((w) => id.startsWith(w))) continue;
@@ -126,8 +137,8 @@ export class Replica {
           console.error(`[@wcstack/state] remote: "${p.path}" was not sent: ${bad} is not JSON data`);
           continue;
         }
-        const v = this.paths.strip(raw, p.path);
-        const f = this.keyed.get(p.path);
+        const v = this.paths.strip(raw, path);
+        const f = this.keyed.get(path);
         if (f && Array.isArray(v)) {
           let old = doc;
           for (const s of at) old = old?.[key(old, s) as any];

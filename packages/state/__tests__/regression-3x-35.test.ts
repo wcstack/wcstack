@@ -723,6 +723,7 @@ describe("#405 3.5 の [wcs/v4-migration] の警告が約束する 4.0 の振る
     }
   });
 
+  // ($listKeys was one of these until 5.7: a volume's own since, __tests__/remote/volume.test.ts)
   describe("4.0 が接ぎ木しないボリューム（警告は「4.0 does not graft」）", () => {
     async function mountVolume(volumeState: Record<string, any>, volumeBind = "") {
       const host = document.createElement(`r35-volume-${seq++}`);
@@ -748,7 +749,6 @@ describe("#405 3.5 の [wcs/v4-migration] の警告が約束する 4.0 の振る
 
     it.each([
       ["$watch", { $watch: { theme() {} } }],
-      ["$listKeys", { rows: [{ id: 1 }], $listKeys: { rows: "id" } }],
       ["$renderedCallback", { $renderedCallback() {} }],
       ["$behavior", { $behavior: { enableMustache: false } }],
       ["$features", { $features: ["temporal"] }],

@@ -59,6 +59,7 @@ describe("どの順に起きても、規則が守られる", () => {
     ["行の一覧", { list: "rows" }],
     ["行の一覧、guard", { list: "rows", guard: true }],
     ["一覧の一覧", { list: "grid" }],
+    ["1 つのページに 2 つの部屋、guard", { list: "rows", guard: true, rooms: true }],
   ];
   for (const [name, config] of all) {
     it(`${name}: 切断、断られた保存、$remoteCall`, async () => expect(await search(config, calm)).toBeNull(), 600_000);

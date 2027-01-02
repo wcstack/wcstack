@@ -114,6 +114,8 @@ A server that lacks one of these throws from `createSync`, with the name of what
 
 By default a page sends the query of its own address: `/lists?list=home` connects to `/sync?list=home`. `installSync({ params: () => ({ list: "home" }) })` sends another. What `$remote.url` itself says is not replaced.
 
+A page may be in several rooms (since 5.7 (not released yet)): each is a `<wcs-state mount="team" src="./state.js" remote-url="/sync?list=team">`, and is let in, cut and refused on its own ([how](https://github.com/wcstack/wcstack/blob/main/packages/state/README.md#several-rooms-on-one-page)). Rooms with another `state.js` are another `createSync()`, at an address of its own (`/sync/notes`) that your `upgrade` handler tells apart.
+
 Who signed out, was taken off the room, or has another role now is found at the next look. `sync.recheck()` looks at once: call it where you sign somebody out. While `authenticate` fails (its database is down), the connections it cannot vouch for are ended, and the pages come again.
 
 ### `mode: "single"`: a state of one's own

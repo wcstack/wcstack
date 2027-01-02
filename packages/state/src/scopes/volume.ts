@@ -12,12 +12,12 @@
  *
  * Not carried over from @wcstack/state 3.3 (approved simplifications, each an error rather than
  * a silent no-op): injections on the volume element (`data-wcs="state.k: …"`), and a volume's
- * own `$watch` / `$listKeys` / `$renderedCallback` — declare them on the root.
+ * own `$watch` / `$renderedCallback` — declare them on the root.
  */
 import type { Engine } from "../engine";
 import type { Pattern } from "../pattern";
 import type { StateRow } from "../list";
-import type { Claimed } from "../hooks";
+import { hooks, requireFeature, type Claimed } from "../hooks";
 import type { WcsState } from "../element";
 import { config } from "../config";
 import { engines } from "../dom/mount";
@@ -49,7 +49,7 @@ export const wired = new WeakSet<Engine>();
 /** The volumes grafted onto each engine. */
 export const grafted = new WeakMap<Engine, Volume[]>();
 
-const REJECTED = ["$stream", "$streams", "$scan", "$recursion", "$watch", "$listKeys", "$renderedCallback", "$updatedCallback", "$behavior", "$features"];
+const REJECTED = ["$stream", "$streams", "$scan", "$recursion", "$watch", "$renderedCallback", "$updatedCallback", "$behavior", "$features"];
 const NOT_RUN = ["$commandTokens", "$eventTokens", "$on", "$errorCallback"];
 const PREFIX = (path: string) => `[@wcstack/state] <${config.tagNames.state} mount="${path}">`;
 
@@ -63,7 +63,8 @@ function chrootOf(engine: Engine, prefix: string): object {
     get(_t, key) {
       if (typeof key === "symbol") return undefined;
       if (key.charCodeAt(0) !== 36) return engine.proxy[at(key)];
-      const v = engine.proxy[key];
+      // (the connection of this volume, not the root's or another's)
+      const v = (key === "$remoteCall" && hooks.dollar?.(engine, key, prefix)) || engine.proxy[key];
       if (key === "$eqPath") return (path: string, keyPath: string) => v(at(path), at(keyPath));
       return PATH_APIS.has(key) && typeof v === "function" ? (path: string, ...rest: unknown[]) => v(at(path), ...rest) : v;
     },
@@ -208,6 +209,14 @@ function graft(v: Volume, engine: Engine): void {
   let list = grafted.get(engine);
   if (list === undefined) grafted.set(engine, (list = []));
   list.push(v);
+  try {
+    if (state.$listKeys !== undefined) requireFeature("list-keys", "$listKeys");
+    hooks.volume?.(engine, v, "grafted");
+  } catch (e) {
+    // (its data is in the tree by now: the page shows it, without what was refused)
+    report(e, PREFIX(v.path));
+    (v.el as WcsState).phase("error");
+  }
   for (const [p, row, value] of v.held ?? []) engine.write(p, row, value, false, true);
   if (v.el.isConnected) callLifecycle(v, "$connectedCallback");
   v.settle?.();
@@ -314,11 +323,15 @@ export function claimVolume(el: HTMLElement, root: Node): Claimed | null {
       });
     },
     connected() {
-      if (v.engine !== null) callLifecycle(v, "$connectedCallback");
+      if (v.engine === null) return;
+      callLifecycle(v, "$connectedCallback");
+      hooks.volume?.(v.engine, v, "connected");
     },
     disconnected() {
       // a grafted volume keeps its data and its slot (there is no unmount)
-      if (v.engine !== null) callLifecycle(v, "$disconnectedCallback");
+      if (v.engine === null) return;
+      callLifecycle(v, "$disconnectedCallback");
+      hooks.volume?.(v.engine, v, "disconnected");
     },
     reset() {
       raiseError(`re-setting a volume is not supported: its data was copied into the root tree at "${path}" — write the paths under it on the root instead.`);

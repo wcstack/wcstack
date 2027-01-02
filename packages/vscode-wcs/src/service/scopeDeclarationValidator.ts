@@ -44,7 +44,7 @@ import { blankComments } from './scriptCallArgs.js';
 
 /** ボリュームが拒む宣言（4.0 の scopes/volume.ts の `REJECTED`。順序もランタイムのまま）。 */
 export const VOLUME_REJECTED: readonly string[] = Object.freeze([
-  '$stream', '$streams', '$scan', '$recursion', '$watch', '$listKeys', '$renderedCallback', '$updatedCallback', '$behavior', '$features',
+  '$stream', '$streams', '$scan', '$recursion', '$watch', '$renderedCallback', '$updatedCallback', '$behavior', '$features',
 ]);
 
 /** ボリュームで実行されない宣言（4.0 の scopes/volume.ts の `NOT_RUN`）。 */

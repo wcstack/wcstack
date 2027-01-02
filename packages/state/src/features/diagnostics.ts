@@ -29,6 +29,11 @@ function mounting(engine: Engine, phase: string): void {
   eventBeforeBinding(root);
 }
 
+/** (A page drawn on a server is not kept equal there; the core has no byte for this name, so that `/core` alone says nothing.) */
+function remoteInstalled(state: Record<string, any>): void {
+  if (state.$remote !== undefined && !document.documentElement.hasAttribute("data-wcs-server")) requireFeature("remote", "$remote");
+}
+
 export const diagnostics: Feature = {
   name: "diagnostics",
   hooks,
@@ -46,14 +51,16 @@ export const diagnostics: Feature = {
       prev?.(engine, target);
       checkRecursion(target);
       accessorLists(target);
-      // (a page drawn on a server is not kept equal there; the core has no byte for this name, so that `/core` alone says nothing)
-      if (target.$remote !== undefined && !document.documentElement.hasAttribute("data-wcs-server")) requireFeature("remote", "$remote");
+      remoteInstalled(target);
       onHandlersThis(target);
       recheck(engine);
       watchPostUpdate(engine);
       watchCommands(engine);
       declaredKeys.set(engine, new Set(keysOf(target)));
     };
+    hooks.volume = chain(hooks.volume, (_engine, v, phase) => {
+      if (phase === "grafted") remoteInstalled(v.state!);
+    });
     hooks.handlerThrew = handlerThrew;
     // asked before what claims it, whichever add-on was installed first
     const claim = hooks.claim;

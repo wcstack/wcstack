@@ -7,7 +7,7 @@
 import { raiseError } from "../parser/raiseError";
 import { clone, key } from "./doc";
 
-export const under = (p: string, q: string): boolean => p === q || p.startsWith(q + ".");
+export const under = (p: string, q: string): boolean => p === q || q === "" || p.startsWith(q + ".");
 export interface Partial {
   list: string;
   field: string;
