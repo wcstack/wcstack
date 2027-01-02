@@ -824,7 +824,7 @@ What it does not do: a checkbox or a radio a script checks with no event is not 
 
 **A form control of your own declares `value` both ways.** A custom element with `static formAssociated = true` whose `value` state binds is a field the user enters into, so `value` belongs in both `wcBindable.properties` (with the event it dispatches) and `wcBindable.inputs`. Each other shape is silent: with no declaration, or `value` among the inputs only, what the user enters never reaches state; with `value` among the properties only, state never writes the control, and the control's first value replaces the one state had — a saved draft is lost as the page loads. Since 4.23 the `diagnostics` add-on says so, once per tag, 5 s after the page was ready: `[wcs/form-control-one-way] <my-date> is a form control (static formAssociated) that declares "value" as an output only …`. A binding whose direction you wrote (`#ro`, `#init=`) is not told about.
 
-The recipes — a field that formats what is typed, Enter while composing, a reading (furigana) field, number fields, the radios of a row, a server's errors on rows that move, steps, form-associated custom elements — are in [docs/forms.md](../../docs/forms.md).
+The recipes — a field that formats what is typed, Enter while composing, a reading (furigana) field, number fields, the radios of a row, a server's errors on rows that move, steps, form-associated custom elements — are in [docs/forms.md](../../docs/forms.md). A form that an AI agent in the visitor's browser can use as a tool: [docs/webmcp.md](../../docs/webmcp.md).
 
 ### Mustache Syntax
 
