@@ -292,6 +292,8 @@ removeItem(event, index) {
 }
 ```
 
+Since 5.8 (not released yet) a filtered or mapped list can be declared a subset of its source, and its rows reach the source's by key — `$listKeys: { items: "id" }, $subsets: { items: ["filtered"] }`. Then `get "filtered.*.label"() { return this["items.*.label"]; }` reads the item's own getter, and `this.items.toSpliced(this.$indexOf("items.*"), 1)` removes the right item from a row of either list.
+
 **Since 5.0 an `on*:` handler listens on its element**: `event.currentTarget` is the element, `#stop` stops your own listeners on its ancestors, an ancestor's `stopPropagation()` does not affect it, and it follows the element anywhere. A handler of an element the page threw away (a removed row) runs nothing. `#direct` says the same and is still accepted. Two-way bindings (`value:`, `checked:`) always listen on the element. Up to 4.x the handlers of the bubbling events below were delegated, as `#delegate` does.
 
 **`on*#delegate:` delegates** (the `delegation` add-on, in the full entries): one listener per event type sits on the root the state binds (the document, a shadow root, or a Light DOM component's host) and runs the handlers of the elements the event passed, innermost first. Only `click`, `dblclick`, `input`, `change`, `submit`, `keydown`, `keyup`, `mousedown`, `mouseup`, `pointerdown` and `pointerup` are delegated; another type listens on the element. Write it on a long list with a handler in every row: with a listener on every element, 1,000 such rows take 12–20 % longer to build. It combines with `#prevent` / `#stop` (`onclick#delegate,stop: save`). With `#delegate`:

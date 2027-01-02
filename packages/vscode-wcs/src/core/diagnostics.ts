@@ -193,6 +193,10 @@ export const WcsDiagnosticCode = {
   // `$watch` のキーが状態定義に存在しない。バインディング側と違い黙って発火しない
   // だけなので気づけない。severity は binding-path-missing に揃える（warning）。
   WatchPathMissing: "wcs/watch-path-missing",
+  // --- <wcs-state> script: $subsets declaration（5.8）---
+  // ランタイムが読み込みで throw する宣言（形・`$listKeys` の無い元の一覧・自分自身の部分集合）は error。状態定義に無い
+  // 一覧は warning（ランタイムは何も言わず、宣言が効かない）。
+  SubsetDeclaration: "wcs/subset-declaration",
   // --- <wcs-state> script: $scan declaration ---
   // 4.0 は `$scan` を外した（読み込み時に throw — ランタイムの文面は番号 #1 だけでコードを持たない）。
   // 宣言のキーに 1 件だけ出す。3.x で宣言の形・パスを検査していた `wcs/scan-source-computed` /

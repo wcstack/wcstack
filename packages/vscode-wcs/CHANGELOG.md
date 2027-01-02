@@ -2,6 +2,11 @@
 
 この拡張は npm パッケージ群（`@wcstack/*`）とは独立に版数を振る。1.11.0 より前の版数（0.1.0 / 1.10.0）は Marketplace に公開していない内部版で、その経緯は git 履歴にある。
 
+## 未リリース
+
+- `wcs/subset-declaration`（新しい code）: `@wcstack/state` 5.8 の `$subsets` を調べる。形の誤り、元の一覧に `$listKeys` が無い、自分自身の部分集合は error（ランタイムは読み込みで throw する）。状態定義に無い一覧は warning。
+- `this.$indexOf()` に型を付け、`$subsets` を予約名として扱う。
+
 ## 3.5.0 — 2027-01-02
 
 `@wcstack/state` 5.7.0 と一緒に出す。新しい code は無い。

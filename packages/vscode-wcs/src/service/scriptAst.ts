@@ -129,7 +129,7 @@ const PREFIX = '(async function* () {\n';
 const SUFFIX = '\n})';
 
 /** ランタイム API のうち、第 1 引数の文字列リテラルがそのまま依存パスになるもの。 */
-const PATH_ARG_APIS = new Set(['$getAll', '$resolve', '$dependOn', '$trackDependency']);
+const PATH_ARG_APIS = new Set(['$getAll', '$resolve', '$dependOn', '$trackDependency', '$indexOf']);
 /** 明示の依存登録（`$dependOn` が正式名。`$trackDependency` は 3.x の旧名で、4.0 は読んだ時点で throw する — wcs/name-alias。辺としては同じに数える） */
 const TRACK_APIS = new Set(['$dependOn', '$trackDependency']);
 /** この呼び出しの引数の中は依存追跡が抑止される（`$untracked` が正式名、`$untrackDependency` は旧名）。 */
@@ -173,7 +173,7 @@ const underRow = (path: string, row: string): string => (path === '.' ? row : ro
  * 相対パスを行の下に展開する API。ループ文脈から添字を取るものだけ — 添字を引数で受ける `$resolve`・`$setAll`・
  * `$update` は、ランタイムが相対パスを展開しない（書かれたままで残し、accessorListValidator が報告する）。
  */
-const ROW_APIS = new Set(['$getAll', '$dependOn']);
+const ROW_APIS = new Set(['$getAll', '$dependOn', '$indexOf']);
 
 /** 相対パスの読み書きを、行の下のパスとして返す（相対でない・展開されない API のパスはそのまま）。 */
 function atRow(read: GetterRead, row: string): GetterRead {
