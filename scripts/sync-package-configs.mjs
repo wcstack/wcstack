@@ -21,6 +21,7 @@ const repoRoot = resolve(__dirname, "..");
 
 const DEVIATIONS = {
   "rollup.config.js": {
+    a2ui: "one more entry, src/catalog.ts (the catalog of an app's elements, for the agent's side), alongside the standard three outputs",
     fetch: "one more entry, src/server-lite.ts (the elements for @wcstack/server-lite), alongside the standard three outputs",
     lint: "thin CLI distribution wrapper with no src/ of its own; copies the vscode-wcs cli.cjs bundle (scripts/build.mjs), no rollup build",
     mcp: "node MCP server (wcs-mcp bin), no src/auto bootstrap; an extra bin entry, and the wcstack packages, happy-dom, the MCP SDK and node built-ins external",

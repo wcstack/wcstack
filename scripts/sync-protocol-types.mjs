@@ -65,6 +65,8 @@ const TARGET_PACKAGES = [
   "router", "server",
   // view-transition policy node (docs/view-transition-design.md)
   "view-transition",
+  // the A2UI renderer (docs/a2ui-design.md)
+  "a2ui",
   // (not state: the 4.0 engine reads a wcBindable declaration in its own src/dom/wc.ts and carries
   // only the binder and transition-runner copies)
 ];
@@ -79,7 +81,7 @@ const TRANSITION_RUNNER_TARGET_PACKAGES = ["router", "state", "view-transition"]
 
 // binder protocol (docs/binder-protocol-design.md): the package that inserts DOM on
 // the page's behalf, plus the one that owns bindings and installs itself.
-const BINDER_TARGET_PACKAGES = ["router", "state", "turbo"];
+const BINDER_TARGET_PACKAGES = ["router", "state", "turbo", "a2ui"];
 
 // ssr-snapshot protocol (docs/ssr-router-design.md §5): the SSR renderer that
 // orchestrates the final snapshot pass. The state owner that provides it (the 4.0
@@ -97,7 +99,7 @@ const UPGRADE_TARGET_PACKAGES = TARGET_PACKAGES.filter((pkg) => pkg !== "state" 
 // 入力を属性へ反映する Shell を持つパッケージ（wc-bindable の producer ガイダンス P1〜P3。
 // setter が reflectAttribute / reflectBooleanAttribute で属性を書く）。入力を宣言しないパッケージは対象外。
 const NO_ATTRIBUTE_INPUT_PACKAGES = new Set([
-  "network", "screen-orientation", "share", "tilt", "contacts", "credential", "eyedropper",
+  "network", "screen-orientation", "share", "tilt", "contacts", "credential", "eyedropper", "a2ui",
 ]);
 const INPUT_ATTRIBUTE_TARGET_PACKAGES = UPGRADE_TARGET_PACKAGES.filter((pkg) => !NO_ATTRIBUTE_INPUT_PACKAGES.has(pkg));
 
@@ -112,8 +114,8 @@ const DEFINE_ELEMENT_TARGET_PACKAGES = [...UPGRADE_TARGET_PACKAGES, "autoloader"
 // define() を src/twice.ts で包むので、自分のテスト（__tests__/twice.test.ts）で確かめる。
 const DEFINE_ELEMENT_REGISTRATION_TARGET_PACKAGES = DEFINE_ELEMENT_TARGET_PACKAGES.filter((pkg) => pkg !== "state");
 
-// CSS CustomStateSet (`:state()`) reflection helpers shared by I/O node Shells (excludes router and scroll).
-const CSS_STATES_TARGET_PACKAGES = UPGRADE_TARGET_PACKAGES.filter((pkg) => pkg !== "router" && pkg !== "scroll");
+// CSS CustomStateSet (`:state()`) reflection helpers shared by I/O node Shells (excludes router, scroll and a2ui).
+const CSS_STATES_TARGET_PACKAGES = UPGRADE_TARGET_PACKAGES.filter((pkg) => pkg !== "router" && pkg !== "scroll" && pkg !== "a2ui");
 
 // Shared config store helpers (`deepFreeze`, `deepClone`, `createConfigStore`) for packages with standard config.ts.
 const CONFIG_STORE_TARGET_PACKAGES = UPGRADE_TARGET_PACKAGES;

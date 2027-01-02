@@ -11,7 +11,7 @@
  *
  * 実行: node scripts/emit-builtin-tags.mjs（各パッケージの dist がビルド済みであること）
  */
-import { readdirSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -73,6 +73,10 @@ const skippedNoDist = [];
 
 for (const dir of readdirSync(packagesRoot).sort()) {
   if (SKIP.has(dir)) continue;
+  // 公開していないパッケージ（a2ui）のタグは利用者の頁に無い。dist もコミットしないので、手元でビルドした
+  // dist が残っていても読まない。private を外すと、ひとりでにカタログに載る。
+  const manifest = path.join(packagesRoot, dir, "package.json");
+  if (existsSync(manifest) && JSON.parse(readFileSync(manifest, "utf8")).private === true) continue;
   const entry = path.join(packagesRoot, dir, "dist", "auto.min.js");
   if (!existsSync(entry)) {
     // dist が無いパッケージはカタログに載らない = --check でも検知できない盲点。
