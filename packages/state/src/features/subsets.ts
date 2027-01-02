@@ -210,3 +210,17 @@ export function declareSubsets(engine: Engine, decl: unknown, keys: ReadonlyMap<
     if (set.has(l)) raiseError(`$subsets "${l.path}" is a subset of itself.`);
   }
 }
+
+/**
+ * `this.$indexOf("items.*")`: the index, in `items`, of the row this runs at — the row itself or its counterpart (the
+ * last `*` of a deeper path). It throws where there is none: undefined, null or -1 handed to `toSpliced(i, 1)` removes
+ * the first or the last row without a word. Read as `items.*.$1` is, so a getter runs again when the row moves.
+ */
+export function indexOf(engine: Engine, path: string): number {
+  const full = expandPath(path, engine.ctx?.list.pattern);
+  const p = engine.pattern(full, true);
+  if (p.last !== "*") raiseError(`$indexOf("${path}"): name a row ("items.*").`);
+  const i = engine.proxy[`${full}.$${p.depth}`];
+  if (i === undefined) raiseError(`$indexOf("${path}"): no row for "${full}" here.`);
+  return i;
+}

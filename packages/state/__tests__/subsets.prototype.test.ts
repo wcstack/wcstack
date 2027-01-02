@@ -1,5 +1,5 @@
 // @ts-nocheck — a prototype: accessors here declare `this`, which TypeScript refuses
-import { it, expect, beforeAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { getBindingsReady } from "../src/index";
 import "../src/auto";
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -142,3 +142,39 @@ it("ランダムな書き込みのあとの画面は、同じデータから描�
     h.root.host.remove();
   }
 }, 60000);
+
+describe("$indexOf: 元の一覧での添字", () => {
+  const del = (e: any) => mix(base(), { remove(this: any) { const i = this.$indexOf("items.*"); e.i = i; this.items = this.items.toSpliced(i, 1); } });
+  const btn = (l: string) => `<template data-wcs="for: ${l}"><li><button data-wcs="onclick: remove">{{ .name }}</button></li></template>`;
+  it("同じメソッドで、部分集合の行からも元の行からも消せる", async () => {
+    const e: any = {};
+    const h = await host(btn("filtered") + btn("items").replace(/li>/g, "b>"), del(e));
+    (h.root.querySelectorAll("li button")[1] as HTMLElement).click(); await flush();
+    expect(e.i).toBe(2); expect(h.txt()).toEqual(["b"]); expect(h.txt("b")).toEqual(["a", "b"]);
+    (h.root.querySelectorAll("b button")[0] as HTMLElement).click(); await flush();
+    expect(e.i).toBe(0); expect(h.txt()).toEqual(["b"]); expect(h.txt("b")).toEqual(["b"]);
+  });
+  it("await のあとでは行が無いので失敗し、何も消さない", async () => {
+    let caught: any;
+    const h = await host(btn("filtered"), mix(base(), { async remove(this: any) { await null; try { this.items = this.items.toSpliced(this.$indexOf("items.*"), 1); } catch (x) { caught = x; } } }));
+    (h.root.querySelector("button") as HTMLElement).click(); await flush();
+    expect(String(caught)).toContain("no row"); expect(h.txt()).toEqual(["b", "c"]);
+  });
+  it("入れ子の一覧、getter の中（動いたら追う）", async () => {
+    const h = await host(`<template data-wcs="for: gs"><ul><template data-wcs="for: .open"><li><button data-wcs="onclick: rm">{{ .n }}</button></li></template></ul></template>`, {
+      gs: [0, 1].map((g) => ({ id: g, xs: [1, 2, 3].map((i) => ({ id: g * 10 + i })) })),
+      $subsets: { "gs.*.xs": ["gs.*.open"] }, $listKeys: { "gs.*.xs": "id" },
+      get "gs.*.open"(this: any) { return this["gs.*.xs"].filter((x: any) => x.id % 10 !== 2); },
+      get "gs.*.open.*.n"(this: any) { return this.$indexOf("gs.*.xs.*"); },
+      rm(this: any) { this["gs.*.xs"] = this["gs.*.xs"].toSpliced(this.$indexOf("gs.*.xs.*"), 1); },
+    });
+    expect(h.txt("ul")).toEqual(["02", "02"]);
+    (h.root.querySelectorAll("button")[2] as HTMLElement).click(); await flush();
+    expect(h.txt("ul")).toEqual(["02", "1"]);
+  });
+  it("行の外と、行でないパスは失敗する", async () => {
+    const h = await host(btn("filtered"), del({}));
+    expect(() => h.read((s: any) => s.$indexOf("items.*"))).toThrow("no row");
+    expect(() => h.read((s: any) => s.$indexOf("items"))).toThrow("name a row");
+  });
+});

@@ -8,9 +8,9 @@
 import type { Engine } from "../engine";
 import type { Pattern } from "../pattern";
 import type { StateRow } from "../list";
-import { chain, first, handled, hooks, type Feature } from "../hooks";
+import { chain, first, handled, hooks, known, type Feature } from "../hooks";
 import { raiseError } from "../parser/raiseError";
-import { declareSubsets } from "./subsets";
+import { declareSubsets, indexOf } from "./subsets";
 
 type KeyOf = (row: Record<string, unknown>) => unknown;
 
@@ -130,6 +130,7 @@ export const listKeys: Feature = {
     hooks.volume = chain(hooks.volume, (engine, v, phase) => {
       if (phase === "grafted") declare(engine, engine.target, v.state!, `${v.path}.`);
     });
+    hooks.dollar = first(known, hooks.dollar, (engine, key) => (key === "$indexOf" ? (path: string) => indexOf(engine, path) : undefined));
     hooks.beforeWrite = first(handled, hooks.beforeWrite, beforeWrite);
   },
 };
