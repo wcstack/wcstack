@@ -2,7 +2,9 @@
 
 この拡張は npm パッケージ群（`@wcstack/*`）とは独立に版数を振る。1.11.0 より前の版数（0.1.0 / 1.10.0）は Marketplace に公開していない内部版で、その経緯は git 履歴にある。
 
-## Unreleased
+## 3.5.0 — 2027-01-02
+
+`@wcstack/state` 5.7.0 と一緒に出す。新しい code は無い。
 
 - `wcs/volume-declaration`: ボリュームの `$listKeys` を言わない。`@wcstack/state` 5.7 から、ボリュームのものとして動く（5.6 までのランタイムは接ぎ木を拒む）。
 - `wcs/event-token-unbound`・`wcs/command-token-unbound`: `@wcstack/app-server` のアプリでは、同じ state のファイルを読む `server.html` と `index.html` の、もう片方の束縛も数える。サーバーだけが出すトークン（`<wcs-server-schedule>`・`<wcs-server-webhook>`）を「出すものが無い」と言い、正しいアプリが `--strict` で失敗していた。

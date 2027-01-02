@@ -1,7 +1,7 @@
 # shared-list
 
 A to-do list that several people have open at once, with [`@wcstack/sync`](../../packages/sync/README.md): the app's own
-Node.js server, its own sign-in and its own SQLite tables. Needs wcstack 5.6 and Node.js 22.13 or later.
+Node.js server, its own sign-in and its own SQLite tables. Needs wcstack 5.7 and Node.js 22.13 or later.
 
 ```bash
 cd examples/shared-list
