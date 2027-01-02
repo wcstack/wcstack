@@ -427,7 +427,7 @@ this.items = items;
 
 | ボリュームの中の | 3.x | 4.0 |
 |---|---|---|
-| `$watch`・`$listKeys`・`$renderedCallback` | `p` からの相対で実行 | 拒否: ボリュームは接ぎ木されず、`console.error`（`$listKeys` は、5.7（未リリース）からまた動く） |
+| `$watch`・`$listKeys`・`$renderedCallback` | `p` からの相対で実行 | 拒否: ボリュームは接ぎ木されず、`console.error`（`$listKeys` は、5.7 からまた動く） |
 | `$stream`・`$scan`・`$recursion` | 拒否 | 拒否 |
 | `$behavior`・`$features` | — | 拒否 |
 | `$commandTokens`・`$eventTokens`・`$on`・`$errorCallback` | 実行しない、警告 | 実行しない、`console.warn` |

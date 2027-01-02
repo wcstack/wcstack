@@ -427,7 +427,7 @@ At page level, an element's children are bound before the element's own bindings
 
 | In a volume | 3.x | 4.0 |
 |---|---|---|
-| `$watch`, `$listKeys`, `$renderedCallback` | run, relative to `p` | refused: the volume is not grafted, `console.error` (`$listKeys` runs again since 5.7, not released yet) |
+| `$watch`, `$listKeys`, `$renderedCallback` | run, relative to `p` | refused: the volume is not grafted, `console.error` (`$listKeys` runs again since 5.7) |
 | `$stream`, `$scan`, `$recursion` | refused | refused |
 | `$behavior`, `$features` | — | refused |
 | `$commandTokens`, `$eventTokens`, `$on`, `$errorCallback` | not run, warning | not run, `console.warn` |

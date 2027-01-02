@@ -8,8 +8,13 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+## [5.7.0] — 2027-01-02
+
+**5.7 lets a page share its state with several rooms at once, and repairs what `$remote` lost when two people worked at the same time.** Each room is a volume with a connection of its own. `guard` keeps two people's edits from overwriting each other in silence, a rule of `access.write` sees the state after the change, and one slow store or search no longer stops the others. `$remote` and `@wcstack/sync` stay experimental: what changes for a server that uses them is under Upgrading. Outside them nothing that 5.0 – 5.6 document is removed, no default changes, and no package is new on npm. `core.min.js` stays under its 20 KiB. The record is in [docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) (Japanese). The VS Code extension for 5.7 is 3.5.0.
+
 ### Upgrading
 
+- Deploy `@wcstack/server` and the client together, as with every minor: a 5.7 client discards the snapshot of a 5.6 server and draws the page again. `@wcstack/sync` needs `@wcstack/state` of its own version, in the page and on the server.
 - `$remote`, `@wcstack/sync`: a shared list of objects needs the name of its key's field in `$listKeys`, a list in a row too (`"items.*.parts": "id"`). Without it, or with a function there, the server does not start, and names the list. See Fixed.
 - `@wcstack/sync`: a function of `stores` that takes longer than 30 seconds is not waited for any more. Set `patience` if yours may.
 - `$remote.windows`: `find` of a store must allow several calls at once. See Changed.
@@ -2567,7 +2572,8 @@ Repairs from the pre-release quality loop, all with tests: `setInitialState` on 
 
 1.29.0 and earlier predate this file. Their contents are in the merged pull requests (`gh pr list --state merged`) and the git history; each GitHub Release page carries the SRI digests for that version.
 
-[Unreleased]: https://github.com/wcstack/wcstack/compare/v5.6.0...HEAD
+[Unreleased]: https://github.com/wcstack/wcstack/compare/v5.7.0...HEAD
+[5.7.0]: https://github.com/wcstack/wcstack/compare/v5.6.0...v5.7.0
 [5.6.0]: https://github.com/wcstack/wcstack/compare/v5.5.0...v5.6.0
 [5.5.0]: https://github.com/wcstack/wcstack/compare/v5.4.0...v5.5.0
 [5.4.0]: https://github.com/wcstack/wcstack/compare/v5.3.0...v5.4.0
