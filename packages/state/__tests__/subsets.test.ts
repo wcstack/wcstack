@@ -339,3 +339,178 @@ describe("$subsets: 宣言", () => {
     expect(less.read((s: any) => [s["filtered.0.t"], s["filtered.1.t"]])).toEqual([40, 30]);
   });
 });
+
+// 壊しても気づかれなかった変異（mutation.yml）への試験
+describe("$subsets: 細かい所", () => {
+  /** 部分集合の行の getter が 1 つだけのページ。`view` は状態が持つ一覧。 */
+  const view = (rows: any[], getters: any, more: any = {}) => mix({ items: items(), view: rows, $listKeys: { items: "id" }, $subsets: { items: ["view"] } }, more, getters);
+  const name = { get "view.*.t"() { return (this as any)["items.*.name"]; } };
+  const engineOf = (h: any) => h.el.engine;
+  /** 途中の warn を受け取り、後の試験に残さない。 */
+  const warned = () => { const out = warn.mock.calls.map((c: any) => String(c[0])); warn.mockClear(); return out; };
+
+  it("宣言の一部だけが誤りでも、読み込みで失敗する", async () => {
+    for (const d of [{ items: ["view"], others: "view" }, { items: ["view", 1] }]) {
+      err.mockImplementation(() => {});
+      const el = document.createElement("div"); el.attachShadow({ mode: "open" }).innerHTML = "<wcs-state></wcs-state>";
+      const state = el.shadowRoot!.querySelector("wcs-state") as any;
+      state.setInitialState(view([], name, { $subsets: d })); document.body.appendChild(el);
+      await expect(state.connectedCallbackPromise).rejects.toThrow("$subsets must be an object");
+    }
+    await flush(); err.mockClear();
+  });
+  it("$subsets の無いページのエンジンには何も被せず、再設定を重ねても 1 回しか被せない", async () => {
+    const plain = await host("", { items: items(), $listKeys: { items: "id" } });
+    expect(Object.hasOwn(engineOf(plain), "resolve")).toBe(false);
+    const h = await host(tpl(".t", "view"), view([{ id: 1 }], name));
+    const { resolve } = engineOf(h);
+    expect(Object.hasOwn(engineOf(h), "resolve")).toBe(true);
+    h.el.setInitialState(view([{ id: 2 }], name)); await flush();
+    expect(h.txt()).toEqual(["b"]);
+    expect(engineOf(h).resolve).toBe(resolve);
+  });
+  it("null の行は、フィールド名のキーでも元を持たないだけ", async () => {
+    warn.mockClear();
+    const h = await host(tpl(".t", "view"), view([null, { id: 1 }], { get "view.*.t"() { return `[${(this as any)["items.*.name"]}]`; } }));
+    expect(h.txt()).toEqual(["[undefined]", "[a]"]);
+    expect(warned()).toEqual([expect.stringContaining("[wcs/subset-row-missing]")]);
+  });
+  it("元が行の中の一覧で、どの行のものか決まらないときも、無い行として言う", async () => {
+    warn.mockClear();
+    const h = await host(tpl(".t", "view"), { groups: [{ items: items() }], view: [{ id: 1 }], $listKeys: { "groups.*.items": "id" }, $subsets: { "groups.*.items": ["view"] },
+      get "view.*.t"() { return `[${(this as any)["groups.*.items.*.name"]}]`; } });
+    expect(h.txt()).toEqual(["[undefined]"]);
+    expect(warned()).toEqual([expect.stringContaining('"view" is declared a subset of "groups.*.items"')]);
+  });
+  it("元に無い行は、一覧の組ごとに言う", async () => {
+    warn.mockClear();
+    await host(tpl(".t", "view") + tpl(".t", "other"), view([{ id: 8 }], name, { other: [{ id: 9 }], $subsets: { items: ["view", "other"] }, get "other.*.t"() { return (this as any)["items.*.name"]; } }));
+    expect(warned().map((m: string) => /"(\w+)" is declared/.exec(m)![1]).sort()).toEqual(["other", "view"]);
+  });
+  it("元ごとにキーの違う 2 つの一覧の部分集合: どちらのキーを書いても探し直す", async () => {
+    const h = await host(tpl(".t", "view"), { items: items(), people: [{ code: "x", n: "X" }, { code: "y", n: "Y" }], view: [{ id: 1, code: "x" }],
+      $listKeys: { items: "id", people: "code" }, $subsets: { items: ["view"], people: ["view"] },
+      get "view.*.t"() { return (this as any)["items.*.name"] + (this as any)["people.*.n"]; } });
+    expect(h.txt()).toEqual(["aX"]);
+    await h.write((s: any) => { s["view.0.id"] = 2; }); expect(h.txt()).toEqual(["bX"]);
+    await h.write((s: any) => { s["view.0.code"] = "y"; }); expect(h.txt()).toEqual(["bY"]);
+  });
+  it("キーでないフィールドへの書き込みは、ほかのキー付きの一覧があっても、その行だけを評価し直す", async () => {
+    let c = 0;
+    const h = await host(tpl(".t", "view"), { items: items(), people: [{ code: "x" }], view: [{ id: 1, code: "x" }, { id: 2, code: "x" }, { id: 3, code: "x" }],
+      $listKeys: { items: "id", people: "code" }, $subsets: { items: ["view"], people: ["view"] },
+      get "view.*.t"() { c++; return (this as any)["items.*.name"]; } });
+    c = 0; await h.write((s: any) => { s["items.1.name"] = "B"; });
+    expect([h.txt(), c]).toEqual([["a", "B", "c"], 1]);
+  });
+  it("キーの表は、キーが変わらなければ作り直さない", async () => {
+    let c = 0;
+    const h = await host(tpl(".t", "view"), view([{ id: 1 }, { id: 2 }], name, { $listKeys: { items: (r: any) => { c++; return r.id; }, view: "id" } }));
+    expect(c).toBe(3);
+    await h.write((s: any) => { s["items.0.name"] = "A"; });
+    expect(h.txt()).toEqual(["A", "b"]);
+    expect(c).toBe(4); // 書いた行のキーが変わっていないかを見る 1 回だけ
+  });
+  it("元の一覧が getter のとき、ほかの値で行が入れ替わっても新しい行に届く", async () => {
+    const h = await host(tpl(".t", "view"), { all: items(), min: 2, view: [{ id: 1 }, { id: 3 }], $listKeys: { found: "id" }, $subsets: { found: ["view"] },
+      get found() { return (this as any).all.filter((x: any) => x.price >= (this as any).min).map((x: any) => ({ id: x.id, name: x.name + (this as any).min })); },
+      get "view.*.t"() { return (this as any)["found.*.name"] + (this as any)["found.*.$1"]; } });
+    warned();
+    expect(h.txt()[1]).toBe("c21");
+    await h.write((s: any) => { s.min = 1; });
+    expect(h.txt()).toEqual(["a10", "c12"]);
+  });
+  it("元の行が消え、戻ると、状態が持つ部分集合の行も追う", async () => {
+    warn.mockClear();
+    const h = await host(tpl(".t", "view"), view([{ id: 2 }], name));
+    await h.write((s: any) => { s.items = s.items.filter((x: any) => x.id !== 2); });
+    expect(h.txt()).toEqual([""]);
+    await h.write((s: any) => { s.items = [...s.items, { id: 2, name: "B" }]; });
+    expect(h.txt()).toEqual(["B"]);
+    warned();
+  });
+  it("元の行の中の一覧を丸ごと書いても、合計が追う", async () => {
+    const h = await host(tpl(".t", "view"), view([{ id: 2 }], { get "view.*.t"() { return (this as any).$getAll("items.*.tags.*.v").join("+"); } }, { items: items().map((x) => ({ ...x, tags: [{ v: x.price }] })) }));
+    expect(h.txt()).toEqual(["2"]);
+    await h.write((s: any) => { s["items.1.tags"] = [{ v: 5 }, { v: 6 }]; });
+    expect(h.txt()).toEqual(["5+6"]);
+  });
+  it("元の行の中の一覧の 1 行を読む getter も、一覧を丸ごと書くと追う", async () => {
+    const h = await host(tpl(".t", "view"), view([{ id: 2 }], { get "view.*.t"() { return (this as any)["items.*.tags.0.v"]; } }, { items: items().map((x) => ({ ...x, tags: [{ v: x.price }] })) }));
+    expect(h.txt()).toEqual(["2"]);
+    await h.write((s: any) => { s["items.1.tags"] = [{ v: 5 }]; });
+    expect(h.txt()).toEqual(["5"]);
+  });
+  it("行の中の一覧どうしの部分集合も、元の一覧を丸ごと書くと追う", async () => {
+    warn.mockClear();
+    const h = await host(`<template data-wcs="for: items"><template data-wcs="for: .picked"><li>{{ .t }}</li></template></template>`, {
+      items: [{ tags: [{ id: 1, v: "a" }, { id: 2, v: "b" }], picked: [{ id: 2 }] }], $listKeys: { "items.*.tags": "id" }, $subsets: { "items.*.tags": ["items.*.picked"] },
+      get "items.*.picked.*.t"() { return (this as any)["items.*.tags.*.v"]; } });
+    expect(h.txt()).toEqual(["b"]);
+    await h.write((s: any) => { s["items.0.tags"] = [{ id: 1, v: "a" }]; });
+    expect(h.txt()).toEqual([""]);
+    warned();
+  });
+  it("同じ元のフィールドを読む 2 つの getter が、どちらも追う", async () => {
+    const h = await host(tpl(".t", "view") + tpl(".u", "view"), view([{ id: 1 }], mix(name, { get "view.*.u"() { return (this as any)["items.*.name"] + "!"; } })));
+    await h.write((s: any) => { s["items.0.name"] = "A"; });
+    expect(h.txt()).toEqual(["A", "A!"]);
+  });
+  it("行の中の一覧は、名前か配列が違えば位置で対応させない", async () => {
+    const inner = `<template data-wcs="for: view"><template data-wcs="for: .tags"><li>{{ .t }}</li></template><template data-wcs="for: .labels"><b>{{ .t }}</b></template></template>`;
+    const read = (s: any) => `[${s["items.*.tags.*.v"]}]`;
+    const st = (copy: (x: any) => any) => mix({ items: [{ id: 1, tags: [{ v: 1 }, { v: 2 }] }], $listKeys: { items: "id" }, $subsets: { items: ["view"] },
+      get view() { return (this as any).items.map((x: any) => ({ id: x.id, ...copy(x) })); },
+      get "view.*.tags.*.t"() { return read(this); }, get "view.*.labels.*.t"() { return read(this); } });
+    expect((await host(inner, st((x) => ({ tags: x.tags })))).txt()).toEqual(["[1]", "[2]"]);
+    expect((await host(inner, st((x) => ({ tags: x.tags.toReversed() })))).txt()).toEqual(["[undefined]", "[undefined]"]);
+    expect((await host(inner, st((x) => ({ labels: x.tags })))).txt("b")).toEqual(["[undefined]", "[undefined]"]);
+  });
+  it("$getAll のあとも、行は部分集合の行のまま", async () => {
+    const h = await host(tpl(".t", "view"), view([{ id: 2 }], { get "view.*.t"() { const n = (this as any).$getAll("items.*.tags.*.v").length; return `${n}:${(this as any).$1}`; } }, { items: items().map((x) => ({ ...x, tags: [] })) }));
+    expect(h.txt()).toEqual(["0:0"]);
+  });
+  it("メソッドが読んだだけのパスは、エンジンに留め置かない", async () => {
+    const h = await host(`<template data-wcs="for: view"><button data-wcs="onclick: peek"></button></template>`, view([{ id: 2 }], name, { seen: null as any, peek() { (this as any).seen = [(this as any)["items.*.extra"], (this as any).$indexOf("items.*")]; } }));
+    (h.root.querySelector("button") as HTMLElement).click(); await flush();
+    expect(h.read((s: any) => s.seen)).toEqual([undefined, 1]);
+    expect(engineOf(h).pattern("items.*.extra", true).pinned).toBe(false);
+    expect(() => h.read((s: any) => s.$indexOf("nope.*"))).toThrow();
+    expect(engineOf(h).pattern("nope.*", true).pinned).toBe(false);
+  });
+});
+
+describe("$subsets: ボリューム", () => {
+  const page = async (root: any, volume: any, html: string) => {
+    const h = document.createElement("x-sub" + n++);
+    h.attachShadow({ mode: "open" }).innerHTML = `<wcs-state></wcs-state><wcs-state mount="cart"></wcs-state>${html}`;
+    const [a, b] = h.shadowRoot!.querySelectorAll("wcs-state") as any;
+    a.setInitialState(root); b.setInitialState(volume);
+    document.body.appendChild(h);
+    for (let i = 0; i < 4; i++) await flush();
+    return { a, txt: (q = "li") => [...h.shadowRoot!.querySelectorAll(q)].map((x) => x.textContent), click: async (q: string) => { (h.shadowRoot!.querySelector(q) as HTMLElement).click(); await flush(); } };
+  };
+  it("根とボリュームの両方の宣言が働く", async () => {
+    const ok = () => mix(base(), { get "filtered.*.t"() { return this["items.*.total"]; } });
+    const h = await page(ok(), ok(), tpl(".t") + tpl(".t", "cart.filtered").replace(/li>/g, "b>"));
+    expect([h.txt(), h.txt("b")]).toEqual([["20", "30"], ["20", "30"]]);
+    h.a.createState("writable", (s: any) => { s["items.1.price"] = 7; s["cart.items.2.price"] = 8; }); await flush();
+    expect([h.txt(), h.txt("b")]).toEqual([["70", "30"], ["20", "80"]]);
+  });
+  it("パスを受け取る API は、どれも置いた場所からの相対", async () => {
+    let c = 0;
+    const h = await page({ items: [{ id: 0, n: 0 }], sel: 9 }, {
+      items: [{ id: 1, n: 1 }, { id: 2, n: 2 }], sel: 2, raw: { v: 1 },
+      get "items.*.on"() { return (this as any).$eq("sel", (this as any)["items.*.id"]); },
+      get dep() { c++; (this as any).$dependOn("sel"); return c; },
+      get seen() { return (this as any).raw.v; },
+      all() { (this as any).$setAll("items.*.n", [], 5); },
+      touch() { (this as any).raw.v = 3; (this as any).$postUpdate("raw"); },
+      pick() { (this as any).sel = 1; },
+    }, `${tpl(".n", "cart.items")}<template data-wcs="for: cart.items"><i>{{ .on }}</i></template><u>{{ cart.dep }}</u><s>{{ cart.seen }}</s><p data-wcs="onclick: cart.all"></p><q data-wcs="onclick: cart.touch"></q><b data-wcs="onclick: cart.pick"></b>`);
+    expect([h.txt(), h.txt("i"), h.txt("u"), h.txt("s")]).toEqual([["1", "2"], ["false", "true"], ["1"], ["1"]]);
+    await h.click("p"); expect(h.txt()).toEqual(["5", "5"]);
+    await h.click("q"); expect(h.txt("s")).toEqual(["3"]);
+    await h.click("b"); expect([h.txt("i"), h.txt("u")]).toEqual([["true", "false"], ["2"]]);
+  });
+});

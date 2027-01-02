@@ -178,14 +178,14 @@ class Subsets {
     const above = this.above.get(l.pattern);
     if (above?.has(s)) {
       const parent = s.depth ? this.at(l.parentRow, s.lists[s.depth]!) : null;
-      if (s.depth && !parent) return null;
       const key = this.keyOf(l.pattern, s, r);
       let sought = this.sought.get(r);
       if (!sought) this.sought.set(r, (sought = new Map()));
       sought.set(s, key);
       const asker = (this.engine as any).top?.getter;
       if (asker) this.askers.add(asker);
-      const found = this.byKey(this.engine.childList(parent, s)).get(key);
+      // (a nested source, and no row around `r` that says which of its lists: not there either)
+      const found = s.depth && !parent ? undefined : this.byKey(this.engine.childList(parent, s)).get(key);
       if (!found) this.missing(r, s, key);
       return found ?? null;
     }
