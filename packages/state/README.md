@@ -247,7 +247,7 @@ check (the core's size budget). Every package follows the same rule:
 |---|---|
 | `@wcstack/state/core` | The binding engine: `data-wcs`, `{{ }}` and comment bindings, `for` / `if`, path getters, events, `$command` / `$on`, the 10 condition filters (`eq` `ne` `not` `lt` `le` `gt` `ge` `truthy` `falsy` `boolean`), `bootstrapState`, `installFeatures` |
 | `@wcstack/state/features/temporal` | `$watch`, `$stream` |
-| `@wcstack/state/features/list-keys` | `$listKeys` |
+| `@wcstack/state/features/list-keys` | `$listKeys`, and since 5.8 (not released yet) `$subsets`, `$indexOf` |
 | `@wcstack/state/features/native-commands` | `command.<method>:` on native elements (`<dialog>`.`showModal()`, `<input>`.`focus()`, `<video>`.`play()`, …) — [Native Element Commands](#native-element-commands) |
 | `@wcstack/state/features/scopes` | `bind-component`, `mount=` volumes, overlay exports, DCC (`data-wc-definition`) |
 | `@wcstack/state/features/recursion` | `$recursion` and `**` paths |
@@ -514,6 +514,7 @@ A grafted volume keeps its data and its mount path when it is detached: there is
 | `$connectedCallback` / `$disconnectedCallback` | yes | yes, relative to `p` | yes |
 | `$watch`, `$stream`, `$renderedCallback` | yes | refused: not grafted, `console.error` | not run — one `wcs/mount-dollar-declaration` warning |
 | `$listKeys` | yes | yes, relative to `p`, since 5.7; refused up to 5.6 | yes, on the component's own lists |
+| `$subsets` (since 5.8 (not released yet)) | yes | yes, relative to `p` | yes, on the component's own lists |
 | `$remote`, `$remoteCall` | yes | yes, with a connection of its own, since 5.7: [several rooms](#several-rooms-on-one-page). Up to 5.6 a volume's `$remote` was ignored | — |
 | `$recursion`, `**` getters | yes | refused | throws `[wcs/mount-dollar-declaration]` |
 | `$commandTokens`, `$eventTokens`, `$on` | yes | not run — `console.warn` | yes, on the component's own bindings |
@@ -1013,6 +1014,62 @@ Notes:
 - The stored array is rebuilt from matched row objects, so `this.items !== theArrayYouAssigned` afterwards.
 - **Name the path the list is assigned to, not a getter.** Rows are kept when an array is assigned to the path, and a getter's list is never assigned, so `$listKeys` on a getter does nothing. Since 5.0 a getter's rows of objects with unique `id`s are kept without it; up to 4.x a getter that returned a new object for a row on every change rebuilt that row's element every time, keys or not. Since 4.33, the list-keys add-on says so when the declaration is received (`[wcs/list-keys-getter]`); up to 4.32 nothing did. Name the list the getter reads, or keep the rows in a list of the state and write a changing field by path (`this["turns.3.tail"] = text`).
 - `$listKeys` is the `list-keys` add-on: the full entries include it; a `/core` page installs `@wcstack/state/features/list-keys`. A mounted component's `$listKeys` keys its own lists, and since 5.7 a volume's keys the volume's (`$listKeys: { items: "id" }` in the `cart` volume is `cart.items`). Up to 5.6 a volume could not declare one.
+
+#### `$subsets` — a subset's row reaches the source's row
+
+Since 5.8 (not released yet). A getter that filters, searches or sorts a list gives a list with indexes of its own: in row 0 of `filtered`, `this["items.*.name"]` does not say which item is meant. Declare that the one list is a subset of the other, and the row is found by its key:
+
+```javascript
+export default {
+  items: [
+    { id: "a", name: "Apple", price: 100, on: false },
+    { id: "b", name: "Banana", price: 200, on: true },
+  ],
+  $listKeys: { items: "id", filtered: "id" },
+  $subsets: { items: ["filtered"] },       // a list → the lists that are subsets of it
+
+  get filtered() { return this.items.filter((x) => x.on).map((x) => ({ id: x.id })); },
+
+  get "items.*.label"() { return `${this["items.*.name"]} (${this["items.*.price"]})`; },
+
+  // at a row of `filtered`, `items.*` is the item with the same id
+  get "filtered.*.label"() { return this["items.*.label"]; },
+  get "filtered.*.name"() { return this["items.*.name"]; },
+  set "filtered.*.name"(v) { this["items.*.name"] = v; },
+
+  remove() { this.items = this.items.toSpliced(this.$indexOf("items.*"), 1); },
+};
+```
+
+```html
+<template data-wcs="for: filtered">
+  <li>{{ .label }} <input data-wcs="value: .name"> <button data-wcs="onclick: remove">Delete</button></li>
+</template>
+```
+
+**When you need it.** Not for the plain fields of a list that `filter`, `slice` or `toSorted` made: it holds the same objects, so `.name` in its rows already reads and writes the item. Declare `$subsets` when a row needs what the object does not hold — a getter of the source's rows (`items.*.label`), its setter, its index — or when the list holds copies (`map`) or only ids. An accessor that reads nothing but its row's own fields can serve both lists without it: `get "items.*.total,filtered.*.total"()` ([one accessor for several paths](#one-accessor-for-several-paths)).
+
+**What a `*` of the source means at a subset's row:**
+
+- It reads, writes and depends on that one row. `this["items.*.label"]` is the value the item's own row has, evaluated there once, with the item's `$1`. A write of one item evaluates again only the rows that read it.
+- It works where a path is resolved for a row: in a getter or setter, in a method a row's handler calls, in `$watch` of such a getter, and in `$getAll("items.*.tags.*")`. In markup it does not: inside `for: filtered`, write `.label` and give `filtered.*.label` a getter.
+- A list in the row (`filtered.*.tags.*`) is matched with `items.*.tags.*` by position, when it is the same array.
+- The lists may be at different depths: `$subsets: { cards: ["columns.*.cards"] }` for a board. A list may be a subset of several. Of two lists made from `items`, one from the other (`top` from `filtered`), name both under `items`: `{ items: ["filtered", "top"] }`. One accessor serves both: `get "filtered.*.label,top.*.label"() { return this["items.*.label"]; }`.
+
+**The declaration:**
+
+- The source needs its key in `$listKeys`. The subset's own entry may be left out when it is the same field — the entry of a getter, which does nothing by itself, is read for this; a list of ids declares `filtered: (id) => id`. Keys are present and unique in the source, or the read throws.
+- A source without `$listKeys`, a list that is its own subset and a value that is not an array of paths throw at load. The lint says the same, and warns of a list the state does not have (`wcs/subset-declaration`).
+- A row whose key the source does not have reads `undefined`, and a write there fails. It is said once for the two lists (`[wcs/subset-row-missing]`).
+- It is part of the `list-keys` add-on, and runs in a volume (paths relative to the mount), in a mounted component and [without a page](#computing-without-a-page-wcstackstateheadless) as `$listKeys` does.
+
+**It does not decide who is in the subset.** That is the getter's work, and [a write to one row's field](#listkeys--identity-for-refetched-rows) does not make `this.items.filter((x) => x.on)` take in a row it did not hold: assign the list, or call `this.$postUpdate("items")`.
+
+##### `$indexOf` — a row's index in the source
+
+`this.$indexOf("items.*")` is the index in `items` of the row the code runs at: the row itself in `for: items`, its counterpart in `for: filtered`. One `remove()` serves both. (The handler's `index` argument is the position in the list that is drawn: `toSpliced(index, 1)` from a filtered list takes out another item.)
+
+It never returns `-1` or `undefined`, because `toSpliced` would take out the last or the first item for them. It throws where there is no such row: outside a row, at a row whose key the source does not have, and **after an `await`**, where `this["items.*.id"]` is `undefined` without a word. Take the id before it, and remove by the id after it: `this.items = this.items.filter((x) => x.id !== id)`. In a getter it is read like `$1`: the getter runs again when the row moves. For a nested list, `$indexOf("columns.*.cards.*")` is the index in the inner list.
 
 #### Dot Shorthand
 
@@ -1594,6 +1651,7 @@ Inside state objects (getters / methods), the following APIs are available via `
 | `this.$command.<name>` | Access a `CommandToken` declared in `$commandTokens` (see [Command Token](#command-token-method-binding)) |
 | `this.$stateElement` | Access to the `IStateElement` instance |
 | `this.$1`, `this.$2`, ... | Current loop index (1-based naming, 0-based value) |
+| `this.$indexOf(path)` | Since 5.8 (not released yet): the index, in the list `path` names (`"items.*"`), of the row this runs at — from a row of a [`$subsets`](#subsets--a-subsets-row-reaches-the-sources-row) list, of its counterpart |
 
 #### `$getAll` — Aggregate Across Array Elements
 
@@ -3911,7 +3969,7 @@ What needs a page does not run:
 
 | Declaration | Without a page |
 |---|---|
-| Data, getters, setters, methods, `$getAll`, `$setAll`, `$resolve`, `$update`, `$eq`, `$listKeys`, `$recursion` | Work |
+| Data, getters, setters, methods, `$getAll`, `$setAll`, `$resolve`, `$update`, `$eq`, `$listKeys`, `$subsets` (since 5.8 (not released yet)), `$recursion` | Work |
 | `$watch`, `$stream` | Accepted, never started; a stream's value stays its `initial` |
 | `$connectedCallback` and the other lifecycle callbacks | Not called |
 | `this.$afterRender(fn)` | Accepted, never called: nothing is drawn |

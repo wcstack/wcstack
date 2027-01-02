@@ -361,6 +361,11 @@ export interface WcsMessageCatalog {
   watchKeyEmptySegment(key: string): string;
   watchHandlerNotFunction(key: string): string;
   watchPathMissing(key: string): string;
+  // --- subsetDeclarationValidator ---
+  subsetsShape(): string;
+  subsetsNeedKey(list: string): string;
+  subsetsOfItself(list: string): string;
+  subsetsPathMissing(list: string): string;
   // --- scanDeclarationValidator ---
   /**
    * 4.0 で外れた `$scan` を宣言した。diagnostics の後付けを入れた入口（`/auto` など）は読み込み時に throw し、
@@ -934,6 +939,10 @@ const ja: WcsMessageCatalog = {
   watchKeyReserved: (k) => `$watch のキー "${k}" は "$" で始められません（予約名前空間）`,
   watchKeyEmptySegment: (k) => `$watch のキー "${k}" に空のパスセグメントがあります`,
   watchHandlerNotFunction: (k) => `$watch のエントリ "${k}" の値は関数である必要があります`,
+  subsetsShape: () => `$subsets は、一覧のパスから、その部分集合のパスの配列へのオブジェクトです（例: { items: ["filtered"] }。ランタイムは読み込みで throw します）`,
+  subsetsNeedKey: (l) => `$subsets の "${l}" には $listKeys の "${l}" が要ります。行はキーで見つけます（ランタイムは読み込みで throw します）`,
+  subsetsOfItself: (l) => `"${l}" は自分自身の部分集合として宣言されています（ランタイムは読み込みで throw します）`,
+  subsetsPathMissing: (l) => `$subsets の "${l}" は状態定義に存在しません（宣言は効きません）`,
   watchPathMissing: (k) => `$watch のキー "${k}" は状態定義に存在しません（一度も発火しません）`,
   scanRemoved: (mountPath) =>
     mountPath === null
@@ -1461,6 +1470,10 @@ const en: WcsMessageCatalog = {
   watchKeyReserved: (k) => `$watch key "${k}" must not start with "$" (reserved namespace)`,
   watchKeyEmptySegment: (k) => `$watch key "${k}" has an empty path segment`,
   watchHandlerNotFunction: (k) => `The value of $watch entry "${k}" must be a function`,
+  subsetsShape: () => `$subsets maps the path of a list to an array of the paths of its subsets, as in { items: ["filtered"] } (the runtime throws at load)`,
+  subsetsNeedKey: (l) => `$subsets "${l}" needs $listKeys "${l}": its rows are found by their key (the runtime throws at load)`,
+  subsetsOfItself: (l) => `"${l}" is declared a subset of itself (the runtime throws at load)`,
+  subsetsPathMissing: (l) => `"${l}" in $subsets does not exist in the state definition (the declaration does nothing)`,
   watchPathMissing: (k) => `$watch key "${k}" does not exist in the state definition (it will never fire)`,
   scanRemoved: (mountPath) =>
     mountPath === null

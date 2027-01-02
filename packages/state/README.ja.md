@@ -244,7 +244,7 @@ already defined by another copy of @wcstack/state that does not name its version
 |---|---|
 | `@wcstack/state/core` | バインディングの本体: `data-wcs`・`{{ }}` とコメントバインディング・`for` / `if`・パス getter・イベント・`$command` / `$on`・条件の 10 個のフィルタ（`eq` `ne` `not` `lt` `le` `gt` `ge` `truthy` `falsy` `boolean`）・`bootstrapState`・`installFeatures` |
 | `@wcstack/state/features/temporal` | `$watch`・`$stream` |
-| `@wcstack/state/features/list-keys` | `$listKeys` |
+| `@wcstack/state/features/list-keys` | `$listKeys`。5.8（未リリース）から `$subsets` と `$indexOf` も |
 | `@wcstack/state/features/native-commands` | ネイティブ要素の `command.<method>:`（`<dialog>` の `showModal()`・`<input>` の `focus()`・`<video>` の `play()` など）—— [ネイティブ要素のコマンド](#ネイティブ要素のコマンド) |
 | `@wcstack/state/features/scopes` | `bind-component`・`mount=` のボリューム・オーバーレイの公開 getter・DCC（`data-wc-definition`） |
 | `@wcstack/state/features/recursion` | `$recursion` と `**` パス |
@@ -506,6 +506,7 @@ async $connectedCallback() {
 | `$connectedCallback` / `$disconnectedCallback` | 動く | 動く（`p` 相対） | 動く |
 | `$watch`・`$stream`・`$renderedCallback` | 動く | 拒否: 接ぎ木されず `console.error` | 動かない — `wcs/mount-dollar-declaration` を 1 回警告 |
 | `$listKeys` | 動く | 5.7 から動く（`p` からの相対）。5.6 までは拒否 | 動く（コンポーネント自身のリストに対して） |
+| `$subsets`（5.8（未リリース）から） | 動く | 動く（`p` からの相対） | 動く（コンポーネント自身のリストに対して） |
 | `$remote`、`$remoteCall` | 動く | 5.7 から動く。つなぎ先はボリュームごと（[1 つのページに、いくつもの部屋](#1-つのページにいくつもの部屋)）。5.6 までは、ボリュームの `$remote` は無視 | — |
 | `$recursion`・`**` の getter | 動く | 拒否 | `[wcs/mount-dollar-declaration]` を throw |
 | `$commandTokens`・`$eventTokens`・`$on` | 動く | 動かない — `console.warn` | 動く（コンポーネント自身のバインディングに対して） |
@@ -1004,6 +1005,62 @@ this.items = await (await fetch("/api/items")).json();
 - 格納される配列は照合済みの行オブジェクトから組み直されるため、代入後は `this.items !== 代入した配列` になります。
 - **getter ではなく、一覧が代入されるパスを挙げてください。** 行が保たれるのはそのパスに配列が代入されたときで、getter の一覧は代入されないので、getter に付けた `$listKeys` は何もしません。5.0 から、重ならない `id` を持つオブジェクトの getter の行は、それ無しで保たれます。4.x までは、変化のたびに行の新しいオブジェクトを返す getter は、キーがあってもなくても、その行の要素を毎回作り直していました。4.33 から、list-keys アドオンが宣言を受け取ったときにそれを言います（`[wcs/list-keys-getter]`）。4.32 までは何も言いませんでした。getter が読む一覧を挙げるか、行を状態の一覧に持ち、変わるフィールドをパスで書いてください（`this["turns.3.tail"] = text`）。
 - `$listKeys` は `list-keys` アドオンです: 全部入りのエントリには含まれており、`/core` のページは `@wcstack/state/features/list-keys` を入れます。マウントされたコンポーネントの `$listKeys` はそのコンポーネント自身のリストにキーを付けます。5.7 から、ボリュームの `$listKeys` はそのボリュームのリストにキーを付けます（`cart` のボリュームの `$listKeys: { items: "id" }` は `cart.items`）。5.6 までは、ボリュームは宣言できませんでした。
+
+#### `$subsets` — 部分集合の行から、元の行へ
+
+5.8（未リリース）から。一覧を絞り込む・検索する・並べ替える getter は、自分の添字を持つ別の一覧を返します。`filtered` の 0 行目で `this["items.*.name"]` と書いても、どの要素のことかは決まりません。片方がもう片方の部分集合だと宣言すると、行はキーで見つかります:
+
+```javascript
+export default {
+  items: [
+    { id: "a", name: "Apple", price: 100, on: false },
+    { id: "b", name: "Banana", price: 200, on: true },
+  ],
+  $listKeys: { items: "id", filtered: "id" },
+  $subsets: { items: ["filtered"] },       // 一覧 → その部分集合である一覧
+
+  get filtered() { return this.items.filter((x) => x.on).map((x) => ({ id: x.id })); },
+
+  get "items.*.label"() { return `${this["items.*.name"]} (${this["items.*.price"]})`; },
+
+  // `filtered` の行では、`items.*` は同じ id の要素
+  get "filtered.*.label"() { return this["items.*.label"]; },
+  get "filtered.*.name"() { return this["items.*.name"]; },
+  set "filtered.*.name"(v) { this["items.*.name"] = v; },
+
+  remove() { this.items = this.items.toSpliced(this.$indexOf("items.*"), 1); },
+};
+```
+
+```html
+<template data-wcs="for: filtered">
+  <li>{{ .label }} <input data-wcs="value: .name"> <button data-wcs="onclick: remove">削除</button></li>
+</template>
+```
+
+**要るとき。** `filter`・`slice`・`toSorted` が作った一覧の、ただのフィールドには要りません。同じオブジェクトを持っているので、行の `.name` はそのまま元の要素を読み書きします。`$subsets` を宣言するのは、オブジェクトが持っていないもの —— 元の行の getter（`items.*.label`）、その setter、元の添字 —— が行に要るときと、一覧が写し（`map`）や id だけを持つときです。自分の行のフィールドしか読まないアクセサなら、これ無しで 2 つの一覧に使えます: `get "items.*.total,filtered.*.total"()`（[1 つのアクセサを複数のパスに](#1-つのアクセサを複数のパスに宣言する)）。
+
+**部分集合の行での、元の一覧の `*`:**
+
+- その 1 行だけを読み、書き、それだけに依存します。`this["items.*.label"]` は元の行が持つ値そのもので、元の行で、元の `$1` を使って 1 回だけ評価されます。1 つの要素への書き込みで評価し直すのは、それを読んだ行だけです。
+- 行についてパスを解決する場所で働きます: getter と setter、行のハンドラが呼ぶメソッド、そうした getter の `$watch`、`$getAll("items.*.tags.*")`。マークアップでは働きません。`for: filtered` の中では `.label` と書き、`filtered.*.label` の getter を用意してください。
+- 行の中の一覧（`filtered.*.tags.*`）は、同じ配列なら、`items.*.tags.*` と位置で対応します。
+- 2 つの一覧の深さは違ってもかまいません: ボードなら `$subsets: { cards: ["columns.*.cards"] }`。1 つの一覧が複数の一覧の部分集合でもかまいません。`items` から作った一覧からもう 1 つを作るとき（`filtered` から `top`）は、両方を `items` の下に書きます: `{ items: ["filtered", "top"] }`。アクセサは 1 つで足ります: `get "filtered.*.label,top.*.label"() { return this["items.*.label"]; }`。
+
+**宣言:**
+
+- 元の一覧には `$listKeys` のキーが要ります。部分集合の側は、同じフィールドなら省けます（getter のエントリは、それだけでは何もしませんが、ここでは読まれます）。id だけの一覧は `filtered: (id) => id` と宣言します。元の一覧のキーは、どの行にもあり、重ならないこと。そうでなければ読み込みで throw します。
+- `$listKeys` の無い元の一覧、自分自身の部分集合、パスの配列でない値は、state の読み込みで throw します。lint も同じことを言い、状態に無い一覧には警告します（`wcs/subset-declaration`）。
+- 元の一覧にキーの無い行は `undefined` を読み、書き込みは失敗します。2 つの一覧の組ごとに 1 回だけ言います（`[wcs/subset-row-missing]`）。
+- `list-keys` アドオンの一部で、`$listKeys` と同じく、ボリューム（置いた場所からの相対パス）、マウントしたコンポーネント、[ページの無い state](#ページなしで計算するwcstackstateheadless) でも動きます。
+
+**部分集合に誰が入るかは決めません。** それは getter の仕事です。[1 つの行のフィールドへの書き込み](#listkeys--再取得された行の同一性) では、`this.items.filter((x) => x.on)` は、持っていなかった行を取り込みません。一覧を代入するか、`this.$postUpdate("items")` を呼んでください。
+
+##### `$indexOf` — 元の一覧での添字
+
+`this.$indexOf("items.*")` は、コードが走っている行の、`items` での添字です。`for: items` の中ではその行自身の、`for: filtered` の中では対応する元の行の添字になり、1 つの `remove()` が両方で使えます。（ハンドラの引数 `index` は、描いている一覧での位置です。絞り込んだ一覧から `toSpliced(index, 1)` とすると、別の要素が消えます。）
+
+`-1` や `undefined` は返しません。`toSpliced` に渡ると、最後や最初の要素が消えるからです。そういう行が無い場所では throw します: 行の外、元の一覧にキーの無い行、そして **`await` のあと**。そこでは `this["items.*.id"]` も、何も言わずに `undefined` になります。id を `await` の前に取り、あとで id で消してください: `this.items = this.items.filter((x) => x.id !== id)`。getter の中では `$1` と同じに読まれ、行が動くと getter は評価し直されます。入れ子の一覧では、`$indexOf("columns.*.cards.*")` は内側の一覧での添字です。
 
 #### ドット省略記法
 
@@ -1585,6 +1642,7 @@ export default {
 | `this.$command.<name>` | `$commandTokens` で宣言した `CommandToken` へのアクセス（[Command Token](#command-tokenメソッドバインディング) 参照） |
 | `this.$stateElement` | `IStateElement` インスタンスへのアクセス |
 | `this.$1`, `this.$2`, ... | 現在のループインデックス（1始まりの命名、0始まりの値） |
+| `this.$indexOf(path)` | 5.8（未リリース）から: いまの行の、`path`（`"items.*"`）の一覧での添字。[`$subsets`](#subsets--部分集合の行から元の行へ) の一覧の行からは、対応する元の行の添字 |
 
 #### `$getAll` — 配列要素全体の集計
 
@@ -3894,7 +3952,7 @@ export function calculate(input) {
 
 | 宣言 | ページなしでは |
 |---|---|
-| データ・getter・setter・メソッド・`$getAll`・`$setAll`・`$resolve`・`$update`・`$eq`・`$listKeys`・`$recursion` | 動く |
+| データ・getter・setter・メソッド・`$getAll`・`$setAll`・`$resolve`・`$update`・`$eq`・`$listKeys`・`$subsets`（5.8（未リリース）から）・`$recursion` | 動く |
 | `$watch`・`$stream` | 宣言は受けるが始まらない。ストリームの値は `initial` のまま |
 | `$connectedCallback` などのライフサイクル | 呼ばれない |
 | `this.$afterRender(fn)` | 受けるが呼ばない。描画がないため |

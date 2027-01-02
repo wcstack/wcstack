@@ -8,6 +8,12 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+### Added
+
+- `@wcstack/state`: **`$subsets` declares that one list is a subset of another, and a row of the subset reaches its row in the source.** `$subsets: { items: ["filtered"] }` beside `$listKeys: { items: "id" }`, and at a row of `filtered` — in its getters and setters, and in the methods its handlers call — `this["items.*.name"]` is the item with the same key: its fields, its getters, its setters. Up to 5.7 that path was `undefined` there, and a getter of the source's rows had to be written again for each filtered list. See [`$subsets`](./packages/state/README.md#subsets--a-subsets-row-reaches-the-sources-row).
+- `@wcstack/state`: **`this.$indexOf("items.*")` is a row's index in the source list**, from a row of a filtered list too, so one `remove()` takes out the right item from both. It throws where there is no such row, instead of an index that `toSpliced` would take for the first or the last one.
+- `@wcstack/lint` and the extension: `wcs/subset-declaration`, for a `$subsets` the runtime refuses (error) or a list the state does not have (warning).
+
 ## [5.7.0] — 2027-01-02
 
 **5.7 lets a page share its state with several rooms at once, and repairs what `$remote` lost when two people worked at the same time.** Each room is a volume with a connection of its own. `guard` keeps two people's edits from overwriting each other in silence, a rule of `access.write` sees the state after the change, and one slow store or search no longer stops the others. `$remote` and `@wcstack/sync` stay experimental: what changes for a server that uses them is under Upgrading. Outside them nothing that 5.0 – 5.6 document is removed, no default changes, and no package is new on npm. `core.min.js` stays under its 20 KiB. The record is in [docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) (Japanese). The VS Code extension for 5.7 is 3.5.0.

@@ -100,6 +100,23 @@ describe("1 つのページに、いくつもの部屋", () => {
     expect(said).toEqual([]);
   });
 
+  it("$subsets: 絞り込んだ行の setter が書いたものは元の行の変更として送られ、届いた変更は絞り込んだ行に出る", async () => {
+    const def = { ...board(), $subsets: { cards: ["shown"] } };
+    Object.defineProperties(def, Object.getOwnPropertyDescriptors({
+      get shown(): any { return (this as any).cards.filter((c: any) => c.id !== "a").map((c: any) => ({ id: c.id })); },
+      get "shown.*.text"(): any { return (this as any)["cards.*.title"]; }, set "shown.*.text"(v: any) { (this as any)["cards.*.title"] = v; },
+    }));
+    const { s } = await page({}, `<template data-wcs="for: red.shown"><li data-wcs="textContent: .text"></li></template>`, ["red", "/red", def]);
+    expect(await live(s, "red")).toBe(true);
+    hubs["/red"].write((h: any) => { h.cards = [{ id: "a", title: "a" }, { id: "b", title: "b" }]; });
+    expect(await until(() => text("li") === "b")).toBe(true);
+    s["red.shown.0.text"] = "mine";
+    expect(await until(() => hubs["/red"].read((h: any) => h.cards[1].title) === "mine")).toBe(true);
+    hubs["/red"].write((h: any) => { h["cards.1.title"] = "theirs"; });
+    expect(await until(() => text("li") === "theirs")).toBe(true);
+    expect(said).toEqual([]);
+  });
+
   it("$listKeys はボリュームのもの: 読み直した一覧を代入しても、行と要素が残る。関数の鍵も、ルートの $listKeys も効いたまま", async () => {
     const { s } = await page({ $listKeys: { own: "id" }, own: [{ id: 1, n: 1 }] },
       `<template data-wcs="for: a.rows"><li data-wcs="textContent: .n"></li></template><template data-wcs="for: own"><p data-wcs="textContent: .n"></p></template>`,

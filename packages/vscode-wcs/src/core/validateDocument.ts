@@ -27,6 +27,7 @@ import { validateOutputPathWrites } from "../service/outputPathValidator.js";
 import { validateDocumentEnv } from "../service/documentEnvValidator.js";
 import { validatePackageLoads } from "../service/packageLoadValidator.js";
 import { validateWatchDeclarations } from "../service/watchDeclarationValidator.js";
+import { validateSubsetDeclarations } from "../service/subsetDeclarationValidator.js";
 import { validateScanDeclarations } from "../service/scanDeclarationValidator.js";
 import { validateRecursion } from "../service/recursionValidator.js";
 import { validateConfigDeclarations } from "../service/configDeclarationValidator.js";
@@ -294,6 +295,8 @@ function validateText(text: string, options: ValidateDocumentOptions, applicatio
   // a command whose `requires` (wc-bindable 0.11) the page does not look at, or emits without checking: the element
   // refuses it until then (the runtime's [wcs/command-not-ready])
   out.push(...validateCommandRequires(text, bindAttribute, stateTagName, locale, fileReader));
+  // `$subsets`: what the runtime refuses at load, and a list the state does not have
+  out.push(...validateSubsetDeclarations(text, stateTagName, locale, applicationSchema !== undefined));
   // `$scan` 宣言（runtime の scan/processScanDeclaration.ts と同じ診断 code。3 コード持ち）
   out.push(...validateScanDeclarations(text, stateTagName, locale));
   // `$recursion` 宣言と `**` の使い方（runtime の recursion/ と同じ診断 code）。

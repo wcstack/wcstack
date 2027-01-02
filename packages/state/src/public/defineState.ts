@@ -277,6 +277,19 @@ interface WcsStateApiMembers<N extends string, SN extends string> {
   $afterRender(fn: () => unknown): void;
 
   /**
+   * いまの行の、`path`（`"items.*"`）の一覧での添字（5.8、list-keys の後付け）。`$subsets` で宣言した部分集合の行では、
+   * 同じキーの元の行の添字。行が無いところ（行の外、`await` の後）では throw する。
+   *
+   * @example
+   * ```ts
+   * remove() {                                   // for: items の行からも、for: filtered の行からも
+   *   this.items = this.items.toSpliced(this.$indexOf("items.*"), 1);
+   * }
+   * ```
+   */
+  $indexOf(path: string): number;
+
+  /**
    * `$remote` の状態で、サーバー側の access の `commands` にあるコマンドを呼ぶ（5.5、remote の後付け）。サーバーの状態で走り、
    * 変えたものが保存された後に、その戻り値で解決する。断られたときと、つながっていないときは、理由を持って reject する。
    *

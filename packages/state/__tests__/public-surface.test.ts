@@ -147,8 +147,9 @@ describe("manifest が 3.3 と同じ（4.0 の意図した差を除く）", () =
     expect(currency).toMatchObject({ minArgs: 1, maxArgs: 2, acceptTypes: ["number"], resultType: "string" });
     expect(v4.reservedLifecycle).toEqual(v3.reservedLifecycle);
     // 4.0: $scan is removed, $behavior / $features are added; the old filter / declaration names are gone from the runtime
-    // 5.5: $remote (the remote add-on)
-    expect(v4.reservedStateApi).toEqual([...v3.reservedStateApi.filter((n: string) => n !== "$scan"), "$behavior", "$features", "$remote"]);
+    // 5.5: $remote (the remote add-on); 5.8: $subsets, beside $listKeys
+    const kept = v3.reservedStateApi.filter((n: string) => n !== "$scan").flatMap((n: string) => (n === "$listKeys" ? [n, "$subsets"] : [n]));
+    expect(v4.reservedStateApi).toEqual([...kept, "$behavior", "$features", "$remote"]);
     expect(v4.filterAliases).toEqual({});
     expect(v4.declarationAliases).toEqual({});
     expect(v4.apiAliases).toEqual({});

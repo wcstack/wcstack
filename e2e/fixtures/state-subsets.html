@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <title>fixture: $subsets</title>
+  <!-- `$subsets` / `$indexOf` (the list-keys add-on): the rows of a filtered list and of copies edit, and take out,
+       rows of the list they come from. tests/state-subsets.spec.ts also draws this page on the server. -->
+  <script type="module" src="/packages/state/dist/auto.min.js"></script>
+</head>
+<body>
+  <wcs-state>
+    <script type="module">
+export default {
+  items: [
+    { id: "a", name: "apple", price: 1, on: false },
+    { id: "b", name: "banana", price: 2, on: true },
+    { id: "c", name: "cherry", price: 3, on: true },
+  ],
+  $listKeys: { items: "id" },
+  $subsets: { items: ["filtered", "copies"] },
+  get "items.*.total"() { return this["items.*.price"] * 10; },
+  get filtered() { return this.items.filter((x) => x.on); },
+  get "filtered.*.total"() { return this["items.*.total"]; },
+  get copies() { return this.items.map((x) => ({ id: x.id })).reverse(); },
+  get "copies.*.price"() { return this["items.*.price"]; },
+  set "copies.*.price"(v) { this["items.*.price"] = Number(v); },
+  get "copies.*.at"() { return this.$indexOf("items.*"); },
+  remove() { this.items = this.items.toSpliced(this.$indexOf("items.*"), 1); },
+};
+    </script>
+  </wcs-state>
+  <ul id="items"><template data-wcs="for: items"><li><b>{{ .name }}={{ .total }}</b><button data-wcs="onclick: remove">x</button></li></template></ul>
+  <ul id="filtered"><template data-wcs="for: filtered"><li><b>{{ .name }}={{ .total }}</b><button data-wcs="onclick: remove">x</button></li></template></ul>
+  <ul id="copies"><template data-wcs="for: copies"><li><b>{{ .at }}</b><input data-wcs="value: .price"><button data-wcs="onclick: remove">x</button></li></template></ul>
+</body>
+</html>

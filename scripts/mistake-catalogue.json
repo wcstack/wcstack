@@ -2369,6 +2369,24 @@
       "note": { "en": "Found by the counter-assist seam app (docs/seam-apps.md; v4-direction §5.29). Name the path the list is assigned to — the one the getter reads.", "ja": "継ぎ目アプリ counter-assist が見つけた（docs/seam-apps.ja.md、v4-direction §5.29）。 一覧を代入するパス —— getter が読むもの —— を名指す。" }
     },
     {
+      "id": "subset-declaration",
+      "lint": [{ "code": "wcs/subset-declaration", "severity": "varies" }],
+      "runtime": "loud", "harm": "broken",
+      "mistake": { "en": "Writes `$subsets` in a shape it does not have (`{ filtered: \"items\" }`), without `$listKeys` for the source list, or names a list as its own subset.", "ja": "`$subsets` を形の違う値で書く（`{ filtered: \"items\" }`）、元の一覧の `$listKeys` を書かない、または一覧を自分自身の部分集合とする。" },
+      "effect": { "en": "The list-keys add-on throws at load, and the state fails to initialize. The lint: error. A list the state does not have is a warning of the lint alone: the declaration does nothing.", "ja": "list-keys の後付けが読み込みで throw し、state は初期化に失敗する。lint: error。状態に無い一覧は lint だけが警告する: 宣言は効かない。" },
+      "evidence": [{ "file": "packages/state/src/features/list-keys.ts", "text": "needs $listKeys" }],
+      "note": { "en": "Since 5.8. Write the source first: `$subsets: { items: [\"filtered\"] }`, with `$listKeys: { items: \"id\" }`.", "ja": "5.8 から。元の一覧を先に書く: `$subsets: { items: [\"filtered\"] }` と `$listKeys: { items: \"id\" }`。" }
+    },
+    {
+      "id": "subset-row-missing",
+      "lint": [],
+      "runtime": "loud", "harm": "stale",
+      "mistake": { "en": "Declares in `$subsets` a list whose rows are not all in the source: other data, or keys of another field.", "ja": "元の一覧に無い行を持つ一覧を `$subsets` に宣言する: 別のデータ、または別のフィールドのキー。" },
+      "effect": { "en": "`items.*` reads `undefined` at such a row, and a write fails. The list-keys add-on says so once for the two lists, with the key (`[wcs/subset-row-missing]`).", "ja": "その行で `items.*` は `undefined` を読み、書き込みは失敗する。list-keys の後付けが 2 つの一覧の組ごとに 1 回、キーと一緒に言う（`[wcs/subset-row-missing]`）。" },
+      "evidence": [{ "file": "packages/state/src/features/list-keys.ts", "text": "[wcs/subset-row-missing]" }],
+      "note": { "en": "Since 5.8. Give both lists the key of the same thing in `$listKeys`.", "ja": "5.8 から。`$listKeys` で、2 つの一覧に同じものを指すキーを書く。" }
+    },
+    {
       "id": "html-in-foreign-content",
       "lint": [{ "code": "wcs/html-in-foreign-content", "severity": "warning" }],
       "runtime": "silent", "harm": "wrong-place",
