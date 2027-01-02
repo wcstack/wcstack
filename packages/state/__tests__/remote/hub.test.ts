@@ -385,6 +385,16 @@ describe("値のままのストア（static stores）", () => {
     expect(push(put("d"))).toEqual({ ok: false, reason: "not saved: busy" });
   });
 
+  it("行を保存するたびに、値のほうも変わる（トリガー）データベースでも、1 度で保存できる", () => {
+    const { h, push } = open(), c = new Rows(disk("a")), v = new Value("0"), save = c.save.bind(c);
+    let n = 0;
+    c.save = (x: any) => { const r = save(x); v.value = `t${++n}`; v.dispatchEvent(new CustomEvent("value", { detail: v.value })); return r; };
+    h.bind(c, { rows: "items" });
+    h.bind(v, { value: "note" });
+    expect(push(set("a", "A"), ["=", ["note"], "x"])).toEqual({ ok: true });
+    expect([n, h.current().note]).toEqual([1, "x"]);
+  });
+
   it("2 つのストアの 2 つ目が断ると、1 つ目は戻る。戻すのに失敗すれば、保存されているものが正しい", async () => {
     const { h, push } = open(), a: any = new Value([]), b = new Value("", (v) => { if (v !== "") throw { reason: "full" }; });
     h.bind(a, { value: "items" });

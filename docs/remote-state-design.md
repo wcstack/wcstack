@@ -120,7 +120,7 @@ method for the property is a store:
 | Declaration | The method gets |
 |---|---|
 | `static stores = { value: "save" }` | The whole new value |
-| `static tables = { rows: { find, get, save, ordered } }` | For a list: only the rows that changed, `save({ put: [{ row, was }], del: [{ key, was }] }, undo)` |
+| `static tables = { rows: { find, get, save, ordered, together } }` | For a list: only the rows that changed, `save({ put: [{ row, was }], del: [{ key, was }] }, undo)` |
 
 - It returns, or its promise resolves, once the value is safe. `{ reason }` thrown is what the user is told.
 - `{ stale: true }` thrown says that something else wrote meanwhile: the change is judged and made again on what is there now. A
@@ -130,6 +130,10 @@ method for the property is a store:
 - A list under `$remote.windows` is not in the hub's state at all. `find(query, total)` answers a query with `{ rows, total }`,
   `get(keys)` reads the rows a change is about, and each page is sent what became different among its own rows.
 - `ordered: true`: the order of the rows is the store's, and a page cannot move them.
+- `together: "file"` names a property of the Core. Cores whose property has the same object are in one database: when one change is about the
+  rows of two or more of them, the hub calls that object's `save([{ core, name, changes }], undo)` once instead of each Core's own `save`. It
+  saves all of it in one transaction or throws, and no other program sees one table without the other. Taking back is one call too. A change
+  of one table goes to its own `save`, so a Core has both. Once the call has answered, stale too, each Core's rows are what is stored.
 
 A path that no store keeps is lost with the process. `hub.loose(paths)` names those, for a host that wants them declared.
 
@@ -143,7 +147,7 @@ which hub they are let into.)
 
 - **Sign-in, the `Origin` check, TLS, a limit on connections or on messages per second.** They belong to the app's server; [`@wcstack/sync`](../packages/sync/README.md) asks it for the first two and refuses to start without them.
 - Several processes on one hub. Stores that hear of each other's writes can keep hubs of several processes equal; nothing here does that.
-- One transaction over two stores. The first is taken back when the second refuses, but a crash between the two leaves both as they are.
+- One transaction over two databases, or over a value (`stores`) and rows. The first is taken back when the second refuses, but a crash between the two leaves both as they are. (Tables of one database: `together`, §5.)
 - One change over two rooms of a page. Each is a hub of its own, with its own line and its own answer.
 - `$watch`, `$stream`, volumes and lifecycle callbacks on the server.
 - Merging two edits of one text: the later one wins, and a field is the unit. `guard` (§3) refuses, and does not merge.

@@ -4110,6 +4110,7 @@ server.on("upgrade", async (req, socket, head) => {
 - **Rows can be saved one by one**: `static tables = { rows: { find, get, save } }`, and a list of `windows`
   needs it — see the [design document](../../docs/remote-state-design.md#5-stores). Since 5.7 (not released yet) `find` may be called
   again before it has answered: up to 8 times at once for what pages ask, and 8 for what is read again after a change.
+  Since 5.7 (not released yet) a change of two tables of one database can be one transaction: name what saves them with `together`.
 - **What a command takes and returns is declared, too.** `clear: ({ user }) => …` is the short form, for a command that takes nothing and whose result
   nobody reads: what it returns is not sent, and the server's console says so. The long form has the types, built as in `shape`:
   `takeFirst: { allow: ({ user }) => …, args: (t) => [t.id()], returns: (t) => t.maybe(t.fields({ id: t.id(), name: t.text(50) })) }`.

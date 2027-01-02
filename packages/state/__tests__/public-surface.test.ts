@@ -91,7 +91,8 @@ describe("入口ごとの export が 3.3 と同じ", () => {
 
   it("5.5 は入口 hub と、後付け features/remote を足す（ページの state の一部をサーバーと共有する）", () => {
     const hub = exportsOf(join(ROOT, "src/hub.ts")), remote = exportsOf(join(ROOT, "src/features/remote.ts"));
-    expect([...hub.keys()].sort()).toEqual(["Access", "Asked", "Command", "Data", "How", "HubOptions", "NotSaved", "Query", "Refusal", "RowChanges", "Rule", "Shape", "StateHub", "StateSession", "createStateHub", "receiver"]);
+    // 5.7: `Joint`, what saves the tables of one database together (docs/remote-state-design.md §5)
+    expect([...hub.keys()].sort()).toEqual(["Access", "Asked", "Command", "Data", "How", "HubOptions", "Joint", "NotSaved", "Query", "Refusal", "RowChanges", "Rule", "Shape", "StateHub", "StateSession", "createStateHub", "receiver"]);
     expect([...remote].filter(([, kind]) => kind === "value").map(([n]) => n).sort()).toEqual(["DECLARATION", "default", "installRemote", "remote"]);
   }, TS_TIMEOUT);
 
