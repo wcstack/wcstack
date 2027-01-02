@@ -10,6 +10,7 @@ import type { Pattern } from "../pattern";
 import type { StateRow } from "../list";
 import { chain, first, handled, hooks, type Feature } from "../hooks";
 import { raiseError } from "../parser/raiseError";
+import { declareSubsets } from "./subsets";
 
 type KeyOf = (row: Record<string, unknown>) => unknown;
 
@@ -33,6 +34,7 @@ function isGetter(target: object, name: string): boolean {
 /** The keys `target` declares; a volume's (`state`, mounted `at`) beside what is declared already. */
 function declare(engine: Engine, target: Record<string, any>, state = target, at = ""): void {
   const decl = state.$listKeys;
+  const subs = new Set(Object.values(state.$subsets ?? {}).flat());
   const keys = at ? keysByTarget.get(target)! : new Map<Pattern, KeyOf>();
   if (decl !== undefined) {
     if (decl === null || typeof decl !== "object") raiseError("$listKeys must be an object mapping list paths to a key field or function.");
@@ -42,9 +44,10 @@ function declare(engine: Engine, target: Record<string, any>, state = target, at
       if (!name && typeof key !== "function") raiseError(`$listKeys "${path}" must be a field name or a function.`);
       keys.set(engine.pattern(at + path), name ? (row) => row[key] : key);
       // a getter's list is never assigned: the declaration would do nothing (docs/seam-apps.md, counter-assist)
-      if (isGetter(state, path)) console.warn(`[@wcstack/state] [wcs/list-keys-getter] $listKeys "${path}" names a getter, whose list is never assigned: the declaration does nothing. Name the path it reads, where the list is assigned.`);
+      if (isGetter(state, path) && !subs.has(path)) console.warn(`[@wcstack/state] [wcs/list-keys-getter] $listKeys "${path}" names a getter, whose list is never assigned: the declaration does nothing. Name the path it reads, where the list is assigned.`);
     }
   }
+  declareSubsets(engine, state.$subsets, keys, at);
   keysByTarget.set(target, keys);
 }
 
