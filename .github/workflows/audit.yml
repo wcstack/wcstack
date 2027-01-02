@@ -1,0 +1,99 @@
+name: Dependency audit
+
+# Once a week on main: does what users get from npm carry a dependency with a known vulnerability? CI installs without
+# the audit (ci.yml says why), and Dependabot's alerts are off, because they would name every development dependency of
+# every lockfile. Two things reach a user:
+# - what installing the published packages brings in, as npm resolves it today (not as our lockfiles do)
+# - what is bundled into the VS Code extension, @wcstack/lint and @wcstack/typescript: packages/vscode-wcs's lockfile
+# @wcstack/happy-dom is a fork, which npm does not match with happy-dom's advisories: it is looked at by hand.
+# A finding opens an issue, or adds a comment to the open one when it names an advisory that is not there yet.
+on:
+  schedule:
+    - cron: "47 18 * * 6" # Sunday 03:47 in Japan
+  workflow_dispatch:
+  # A change to this workflow must run it, or the change lands untested.
+  pull_request:
+    branches: [main]
+    paths: [".github/workflows/audit.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Audit what users get
+        run: |
+          set -euo pipefail
+          # npm audit exits 1 for a finding and for a failure: only an answer with a list of vulnerabilities is an answer.
+          audit() { npm audit --package-lock-only --omit=dev --json > "$1" || jq -e 'has("vulnerabilities")' "$1" > /dev/null || { cat "$1"; exit 1; }; }
+
+          root=$PWD
+          mkdir "$RUNNER_TEMP/installed"
+          cd "$RUNNER_TEMP/installed"
+          echo '{ "private": true }' > package.json
+          # (a package with no dependencies brings nothing in; a new one is not on npm before its first release)
+          names=()
+          for name in $(jq -r 'select((.private | not) and (.name | startswith("@wcstack/")) and ((.dependencies // {}) != {})) | .name' "$root"/packages/*/package.json); do
+            if npm view "$name" version > /dev/null 2> view.log; then names+=("$name@latest")
+            elif grep -q E404 view.log; then echo "$name is not on npm"
+            else cat view.log; exit 1; fi
+          done
+          echo "${names[@]}"
+          # (peer dependencies are the app's own choice)
+          npm install --package-lock-only --ignore-scripts --legacy-peer-deps --no-audit --no-fund "${names[@]}"
+          audit "$RUNNER_TEMP/installed.json"
+          cd "$root/packages/vscode-wcs"
+          audit "$RUNNER_TEMP/bundled.json"
+
+          cd "$RUNNER_TEMP"
+          for part in installed bundled; do
+            jq -r --arg part "$part" '[.vulnerabilities[].via[] | objects | "- \($part): \(.severity), `\(.name)` \(.range): \(.title) \(.url)"] | unique[]' "$part.json"
+          done > findings.md
+          { echo "### Known vulnerabilities in what users get"; if [ -s findings.md ]; then cat findings.md; else echo "None."; fi; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Report it in an issue
+        if: ${{ github.event_name != 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "Dependency audit: known vulnerabilities in what users get"
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          [ -s findings.md ] || exit 0
+          { cat findings.md; echo; echo "\`installed\`: what installing the published packages brings in. \`bundled\`: what is in the VS Code extension, \`@wcstack/lint\` and \`@wcstack/typescript\`. $RUN"; } > body.md
+          open=$(gh issue list --state open --limit 200 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          if [ -z "$open" ]; then
+            gh issue create --title "$TITLE" --body-file body.md
+          else
+            gh issue view "$open" --json body,comments --jq '.body, .comments[].body' > told.md
+            grep -o 'GHSA-[a-z0-9-]*' findings.md | sort -u > ids
+            if grep -vxFf <(grep -o 'GHSA-[a-z0-9-]*' told.md || true) ids; then gh issue comment "$open" --body-file body.md; fi
+          fi
+  # A run that could not ask must not look like one that found nothing.
+  failed:
+    needs: audit
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "Dependency audit: the weekly run failed"
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          open=$(gh issue list --state open --limit 200 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          if [ -n "$open" ]; then gh issue comment "$open" --body "$RUN"; else gh issue create --title "$TITLE" --body "$RUN"; fi
