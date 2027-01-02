@@ -1,0 +1,2 @@
+import{a as n,j as r}from"./chunk-D4ODTALE.js";function t(r,t=[]){return n.cr?.(r,t)??`#${r}${t.map(n=>` ${"string"==typeof n?JSON.stringify(n):String(n)}`).join("")}`}function i(n,i,o,s){r(t(n,i),o,s)}export{t as a,i as b};
+//# sourceMappingURL=chunk-BZXXDHSD.js.map

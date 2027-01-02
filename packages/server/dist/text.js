@@ -95,7 +95,7 @@ const putBack = (text, data, filled) => text.replace(HOLES, (_hole, i) => {
     return data[Number(i)];
 });
 
-var version = "5.6.0";
+var version = "5.7.0";
 var pkg = {
 	version: version};
 

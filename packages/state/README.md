@@ -513,8 +513,8 @@ A grafted volume keeps its data and its mount path when it is detached: there is
 | Data keys, getters, setters, methods | yes | yes, relative to `p`; methods reachable by path (`p.method`) | yes — own keys are private unless the host maps them; getters are exported |
 | `$connectedCallback` / `$disconnectedCallback` | yes | yes, relative to `p` | yes |
 | `$watch`, `$stream`, `$renderedCallback` | yes | refused: not grafted, `console.error` | not run — one `wcs/mount-dollar-declaration` warning |
-| `$listKeys` | yes | yes, relative to `p`, since 5.7 (not released yet); refused up to 5.6 | yes, on the component's own lists |
-| `$remote`, `$remoteCall` | yes | yes, with a connection of its own, since 5.7 (not released yet): [several rooms](#several-rooms-on-one-page). Up to 5.6 a volume's `$remote` was ignored | — |
+| `$listKeys` | yes | yes, relative to `p`, since 5.7; refused up to 5.6 | yes, on the component's own lists |
+| `$remote`, `$remoteCall` | yes | yes, with a connection of its own, since 5.7: [several rooms](#several-rooms-on-one-page). Up to 5.6 a volume's `$remote` was ignored | — |
 | `$recursion`, `**` getters | yes | refused | throws `[wcs/mount-dollar-declaration]` |
 | `$commandTokens`, `$eventTokens`, `$on` | yes | not run — `console.warn` | yes, on the component's own bindings |
 | `$errorCallback` | yes | not run — `console.warn` | yes, for the failures of the component's own bindings |
@@ -1012,7 +1012,7 @@ Notes:
 - A field whose name is not one path segment (`@odata.etag`, `2fa`, `a.b`), or that has the name of a row getter, is copied into the kept row as it is, and the row is updated as a whole. A `__proto__` key from JSON is not copied.
 - The stored array is rebuilt from matched row objects, so `this.items !== theArrayYouAssigned` afterwards.
 - **Name the path the list is assigned to, not a getter.** Rows are kept when an array is assigned to the path, and a getter's list is never assigned, so `$listKeys` on a getter does nothing. Since 5.0 a getter's rows of objects with unique `id`s are kept without it; up to 4.x a getter that returned a new object for a row on every change rebuilt that row's element every time, keys or not. Since 4.33, the list-keys add-on says so when the declaration is received (`[wcs/list-keys-getter]`); up to 4.32 nothing did. Name the list the getter reads, or keep the rows in a list of the state and write a changing field by path (`this["turns.3.tail"] = text`).
-- `$listKeys` is the `list-keys` add-on: the full entries include it; a `/core` page installs `@wcstack/state/features/list-keys`. A mounted component's `$listKeys` keys its own lists, and since 5.7 (not released yet) a volume's keys the volume's (`$listKeys: { items: "id" }` in the `cart` volume is `cart.items`). Up to 5.6 a volume could not declare one.
+- `$listKeys` is the `list-keys` add-on: the full entries include it; a `/core` page installs `@wcstack/state/features/list-keys`. A mounted component's `$listKeys` keys its own lists, and since 5.7 a volume's keys the volume's (`$listKeys: { items: "id" }` in the `cart` volume is `cart.items`). Up to 5.6 a volume could not declare one.
 
 #### Dot Shorthand
 
@@ -4002,12 +4002,12 @@ back, with the reason in `sync.error`; what others wrote arrives as if the page 
 
 | `$remote` | |
 |---|---|
-| `paths` | What is shared. `"items"`: the value and everything under it. `"!items.*.editing"`: left out, each side has its own. `"rows.*.done"`: only that field of the rows both sides have; the list is loaded by the page. A path with `*` needs `$listKeys`. So does, since 5.7 (not released yet), every list of objects: the name of the key's field, not a function. A getter cannot be shared: share what it computes from |
+| `paths` | What is shared. `"items"`: the value and everything under it. `"!items.*.editing"`: left out, each side has its own. `"rows.*.done"`: only that field of the rows both sides have; the list is loaded by the page. A path with `*` needs `$listKeys`. So does, since 5.7, every list of objects: the name of the key's field, not a function. A getter cannot be shared: share what it computes from |
 | `windows` | Large lists: `{ rows: { query: "ask", total: "count" } }`. The page has only the rows that the value at `ask` names, `{ where, order, offset, limit }`, and `count` is how many there are |
 | `commands` | The methods pages may ask the server to run: `await this.$remoteCall("clear", …)`, which gives [what the method returned](#sharing-state-with-a-server-remote-wcstackstatehub), or throws what refused it |
-| `guard` | Since 5.7 (not released yet). Paths where a change is refused when somebody else wrote there after this page last read it: see [below](#two-people-edit-one-text-guard). Needs `status` |
+| `guard` | Since 5.7. Paths where a change is refused when somebody else wrote there after this page last read it: see [below](#two-people-edit-one-text-guard). Needs `status` |
 | `status` | Where `{ state, pending, error, user, loading }` is written. `state` is `connecting`, `live`, `offline`, `signed-out`, `refused` or `user-changed` (somebody else signed in: the page sends nothing of the first one's and stays disconnected, so ask for a reload). After the last three it does not connect again |
-| `url` | Passed to your connection. The attribute `remote-url` of the `<wcs-state>` goes before it, since 5.7 (not released yet) |
+| `url` | Passed to your connection. The attribute `remote-url` of the `<wcs-state>` goes before it, since 5.7 |
 
 **The server** holds the state in a hub. `access` is required, and nothing comes in without it:
 
@@ -4089,7 +4089,7 @@ server.on("upgrade", async (req, socket, head) => {
   | `was`, `value` | What was there, and what would be |
   | `row`, `next` | The whole row before and after, for a path in a list. A new row has no `row`, a removed one no `next` |
   | `state` | The whole state **before** the change, getters included |
-  | `after` | Since 5.7 (not released yet): the same as it would be **after** all of the change |
+  | `after` | Since 5.7: the same as it would be **after** all of the change |
 
   Ask `state` who may do it, and `after` what has to hold then. A rule about a total that reads `state` lets through the change
   that breaks it, and refuses the one that repairs it:
@@ -4108,9 +4108,9 @@ server.on("upgrade", async (req, socket, head) => {
   that user. A path with no store lives in this process only: `hub.loose(boundPaths)` lists them.
   The hub waits for `save` as long as it takes, and everybody's next change waits with it: give your database a time limit.
 - **Rows can be saved one by one**: `static tables = { rows: { find, get, save } }`, and a list of `windows`
-  needs it — see the [design document](../../docs/remote-state-design.md#5-stores). Since 5.7 (not released yet) `find` may be called
+  needs it — see the [design document](../../docs/remote-state-design.md#5-stores). Since 5.7 `find` may be called
   again before it has answered: up to 8 times at once for what pages ask, and 8 for what is read again after a change.
-  Since 5.7 (not released yet) a change of two tables of one database can be one transaction: name what saves them with `together`.
+  Since 5.7 a change of two tables of one database can be one transaction: name what saves them with `together`.
 - **What a command takes and returns is declared, too.** `clear: ({ user }) => …` is the short form, for a command that takes nothing and whose result
   nobody reads: what it returns is not sent, and the server's console says so. The long form has the types, built as in `shape`:
   `takeFirst: { allow: ({ user }) => …, args: (t) => [t.id()], returns: (t) => t.maybe(t.fields({ id: t.id(), name: t.text(50) })) }`.
@@ -4161,13 +4161,13 @@ bootstrapState();
 - **A change that is not answered yet lives in the page's memory.** It survives a cut, not a reload: show `sync.pending`, or
   ask before the page is left (`beforeunload`) while it is not 0.
 - **A row is found by its key, never by its position.** Without the name of a key's field in `$listKeys`, a change could land in
-  another row when somebody removed one above it. Since 5.7 (not released yet) `createStateHub` refuses such a list of objects. A list of
+  another row when somebody removed one above it. Since 5.7 `createStateHub` refuses such a list of objects. A list of
   values (`number[]`, `number[][]`) needs no key: it is sent whole, and the last one to write it wins.
 - **What is sent is the result, not what was meant.** `this.count++` sends `1`: when two do it at once, one is lost. Let the
   server count: a method in `commands`, called with `$remoteCall`.
 - Since 5.6, a value that is written again before the last write of it was answered waits for that answer,
   and only its latest state is sent: a text that is typed is not one save for each key. `sync.error` stays until a change at the same place
-  is saved, or until the page takes it away: `this["sync.error"] = null`. It has one reason, the last one. Since 5.7 (not released yet) a
+  is saved, or until the page takes it away: `this["sync.error"] = null`. It has one reason, the last one. Since 5.7 a
   row added to the list, or a save of only a part of what was refused, does not take it away.
 - **Who the user is, and the `Origin` of the connection, are checked by your server** before `hub.session(user)`.
   `session.renew(user)` gives a session new claims, and `hub.disconnect((user) => …)` ends sessions.
@@ -4176,7 +4176,7 @@ bootstrapState();
 
 ### Two people edit one text (`guard`)
 
-Since 5.7 (not released yet). When two people write one value at the same time, the later one stays, and nobody is told. Name the paths
+Since 5.7. When two people write one value at the same time, the later one stays, and nobody is told. Name the paths
 where that must not happen in `guard`:
 
 ```js
@@ -4219,7 +4219,7 @@ export default {
 
 ### Several rooms on one page
 
-Since 5.7 (not released yet). A page can hold several shared states: each is a [volume](#mounting-additional-state-mount), and its
+Since 5.7. A page can hold several shared states: each is a [volume](#mounting-additional-state-mount), and its
 `state.js` is the one the server has, unchanged. Where it connects is written on the element, so one file serves many rooms:
 
 ```html
@@ -4424,7 +4424,7 @@ That's it. The client-side `@wcstack/state` finds the `<wcs-ssr>` element, takes
 | Phase | What happens |
 |-------|-------------|
 | **Server** | `renderToString()` runs your template in happy-dom, executes `$connectedCallback` (including `fetch()`), applies all bindings, and outputs rendered HTML with a `<wcs-ssr>` element before the `<wcs-state>`. Rows, branches and text bindings are marked with comments. `$watch` handlers do not run, and streams keep their `initial` value |
-| **Client** | `<wcs-state enable-ssr>` loads its state from its own source, takes the snapshot's data over it (getters, setters and methods stay), skips `$connectedCallback`, and binds the server's DOM in place. Rows and branches are adopted where they are — a custom element in them is connected once and never disconnected and connected again — and get their bindings. A server row that no longer fits its template is rendered again in its place; rows and branches the client does not render (fewer rows, another branch) go as soon as the page is bound. A volume adopts the server's data at its mount path. Since 5.7 (not released yet) the page is bound once its volumes' files are there too, and shows the server's HTML until then: up to 5.6 what a volume's getter computes was blank until its file came |
+| **Client** | `<wcs-state enable-ssr>` loads its state from its own source, takes the snapshot's data over it (getters, setters and methods stay), skips `$connectedCallback`, and binds the server's DOM in place. Rows and branches are adopted where they are — a custom element in them is connected once and never disconnected and connected again — and get their bindings. A server row that no longer fits its template is rendered again in its place; rows and branches the client does not render (fewer rows, another branch) go as soon as the page is bound. A volume adopts the server's data at its mount path. Since 5.7 the page is bound once its volumes' files are there too, and shows the server's HTML until then: up to 5.6 what a volume's getter computes was blank until its file came |
 | **Version mismatch** | A snapshot whose `<wcs-ssr version>` has another major.minor is discarded with one `console.warn`, and the page renders on the client as if there were no server: the state loads from its own source, `$connectedCallback` runs, and the server's rows, branches and markers give way to the templates they were rendered from. Since 4.4 they give way only after the page was planned: markup this client cannot plan (a newer minor's filter argument, for example) fails its initialization with the server's HTML left as it was |
 
 ### What `enable-ssr` Does

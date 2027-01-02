@@ -2771,7 +2771,7 @@ function getWcsManifest() {
 }
 
 // ../state/package.json
-var version = "5.6.0";
+var version = "5.7.0";
 
 // src/service/wcsManifest.ts
 var ENGINE_VERSION = version;
@@ -22818,7 +22818,6 @@ var VOLUME_REJECTED = Object.freeze([
   "$scan",
   "$recursion",
   "$watch",
-  "$listKeys",
   "$renderedCallback",
   "$updatedCallback",
   "$behavior",
@@ -22927,12 +22926,501 @@ function validateBindComponentSource(html, tagStart, tagEnd, hasInlineScript, ms
   });
 }
 
+// src/core/sidecar/jsonSource.ts
+var JsonReader = class {
+  constructor(text3) {
+    this.text = text3;
+  }
+  pos = 0;
+  spans = /* @__PURE__ */ new Map();
+  parse() {
+    this.skipWs();
+    const value = this.parseValue("", void 0);
+    this.skipWs();
+    if (this.pos < this.text.length) {
+      throw this.fail(`Unexpected trailing content`);
+    }
+    return { value };
+  }
+  fail(message) {
+    const err = new Error(message);
+    err.offset = Math.min(this.pos, this.text.length);
+    return err;
+  }
+  skipWs() {
+    while (this.pos < this.text.length) {
+      const c = this.text.charCodeAt(this.pos);
+      if (c === 32 || c === 9 || c === 10 || c === 13) this.pos++;
+      else break;
+    }
+  }
+  parseValue(pointer2, keySpan) {
+    this.skipWs();
+    const start = this.pos;
+    const c = this.text[this.pos];
+    let value;
+    if (c === "{") value = this.parseObject(pointer2);
+    else if (c === "[") value = this.parseArray(pointer2);
+    else if (c === '"') value = this.parseString();
+    else if (c === "t" || c === "f") value = this.parseKeyword();
+    else if (c === "n") value = this.parseNull();
+    else if (c === "-" || c >= "0" && c <= "9") value = this.parseNumber();
+    else throw this.fail(`Unexpected character`);
+    const end = this.pos;
+    this.spans.set(pointer2, keySpan === void 0 ? { start, end } : { start, end, ...keySpan });
+    return value;
+  }
+  parseObject(pointer2) {
+    this.pos++;
+    const obj = {};
+    this.skipWs();
+    if (this.text[this.pos] === "}") {
+      this.pos++;
+      return obj;
+    }
+    for (; ; ) {
+      this.skipWs();
+      if (this.text[this.pos] !== '"') throw this.fail(`Expected object key`);
+      const keyStart = this.pos;
+      const key = this.parseString();
+      const keyEnd = this.pos;
+      this.skipWs();
+      if (this.text[this.pos] !== ":") throw this.fail(`Expected ':'`);
+      this.pos++;
+      const childPointer = `${pointer2}/${escapePointer(key)}`;
+      obj[key] = this.parseValue(childPointer, { keyStart, keyEnd });
+      this.skipWs();
+      const sep = this.text[this.pos];
+      if (sep === ",") {
+        this.pos++;
+        continue;
+      }
+      if (sep === "}") {
+        this.pos++;
+        return obj;
+      }
+      throw this.fail(`Expected ',' or '}'`);
+    }
+  }
+  parseArray(pointer2) {
+    this.pos++;
+    const arr = [];
+    this.skipWs();
+    if (this.text[this.pos] === "]") {
+      this.pos++;
+      return arr;
+    }
+    let index = 0;
+    for (; ; ) {
+      const childPointer = `${pointer2}/${index}`;
+      arr.push(this.parseValue(childPointer, void 0));
+      index++;
+      this.skipWs();
+      const sep = this.text[this.pos];
+      if (sep === ",") {
+        this.pos++;
+        continue;
+      }
+      if (sep === "]") {
+        this.pos++;
+        return arr;
+      }
+      throw this.fail(`Expected ',' or ']'`);
+    }
+  }
+  parseString() {
+    this.pos++;
+    let result = "";
+    for (; ; ) {
+      if (this.pos >= this.text.length) throw this.fail(`Unterminated string`);
+      const ch = this.text[this.pos++];
+      if (ch === '"') return result;
+      if (ch === "\\") {
+        const esc = this.text[this.pos++];
+        if (esc === '"') result += '"';
+        else if (esc === "\\") result += "\\";
+        else if (esc === "/") result += "/";
+        else if (esc === "b") result += "\b";
+        else if (esc === "f") result += "\f";
+        else if (esc === "n") result += "\n";
+        else if (esc === "r") result += "\r";
+        else if (esc === "t") result += "	";
+        else if (esc === "u") {
+          const hex = this.text.slice(this.pos, this.pos + 4);
+          if (!/^[0-9a-fA-F]{4}$/.test(hex)) throw this.fail(`Invalid unicode escape`);
+          result += String.fromCharCode(parseInt(hex, 16));
+          this.pos += 4;
+        } else throw this.fail(`Invalid escape`);
+      } else {
+        result += ch;
+      }
+    }
+  }
+  parseKeyword() {
+    if (this.text.startsWith("true", this.pos)) {
+      this.pos += 4;
+      return true;
+    }
+    if (this.text.startsWith("false", this.pos)) {
+      this.pos += 5;
+      return false;
+    }
+    throw this.fail(`Invalid literal`);
+  }
+  parseNull() {
+    if (this.text.startsWith("null", this.pos)) {
+      this.pos += 4;
+      return null;
+    }
+    throw this.fail(`Invalid literal`);
+  }
+  parseNumber() {
+    const match = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(this.text.slice(this.pos));
+    if (match === null) throw this.fail(`Invalid number`);
+    this.pos += match[0].length;
+    return Number(match[0]);
+  }
+};
+function escapePointer(key) {
+  return key.replace(/~/g, "~0").replace(/\//g, "~1");
+}
+function pointer(...segments) {
+  return segments.map((s) => `/${escapePointer(String(s))}`).join("");
+}
+function parseJsonWithSpans(text3) {
+  const reader = new JsonReader(text3);
+  try {
+    const { value } = reader.parse();
+    return { value, spans: reader.spans, error: null };
+  } catch (e) {
+    const offset2 = e.offset ?? 0;
+    return { value: void 0, spans: reader.spans, error: { offset: offset2, message: e.message } };
+  }
+}
+
+// src/core/sidecar/statePaths.ts
+function segmentsOf(path) {
+  const norm = path.replace(/\\/g, "/");
+  const absolute = norm.startsWith("/") || /^[A-Za-z]:\//.test(norm);
+  const segments = [];
+  for (const segment of norm.split("/")) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === ".." && segments.length > 0 && segments[segments.length - 1] !== "..") segments.pop();
+    else segments.push(/^[A-Za-z]:$/.test(segment) ? segment.toUpperCase() : segment);
+  }
+  return { absolute, segments };
+}
+function sameStateFile(a, b) {
+  const canonical = (p) => p.replace(/\.ts$/, ".js").replace(/\.mts$/, ".mjs");
+  return canonical(a) === canonical(b);
+}
+function differentStateFiles(manifestA, stateSourceA, manifestB, stateSourceB) {
+  const a = segmentsOf(manifestA);
+  const b = segmentsOf(manifestB);
+  if (a.absolute !== b.absolute) return false;
+  const file = (manifest2, stateSource) => segmentsOf([...manifest2.slice(0, -1), stateSource].join("/")).segments.join("/");
+  return !sameStateFile(file(a.segments, stateSourceA), file(b.segments, stateSourceB));
+}
+
+// src/core/sidecar/types.ts
+var SUPPORTED_SCHEMA_VERSION = 2;
+var SUPPORTED_NAMESPACE_VERSION = 2;
+
+// src/core/sidecar/loader.ts
+var NAMESPACE_KEYS = ["wcstack.types", "wcstack.async", "wcstack.platformCapabilities", "wcstack.application"];
+function loadManifest(artifact) {
+  const parsed = parseJsonWithSpans(artifact.text);
+  const ctx = new DiagnosticContext(parsed.spans);
+  if (parsed.error !== null) {
+    ctx.diagnostics.push({
+      code: WcsDiagnosticCode.ManifestBroken,
+      start: parsed.error.offset,
+      end: Math.min(parsed.error.offset + 1, artifact.text.length),
+      message: `Broken manifest JSON: ${parsed.error.message}.`,
+      severity: "error"
+    });
+    return { artifact, manifest: null, ctx, spans: parsed.spans };
+  }
+  const root = parsed.value;
+  if (root === null || typeof root !== "object" || Array.isArray(root)) {
+    ctx.add(WcsDiagnosticCode.ManifestBroken, "", `Manifest root must be a JSON object.`, "error");
+    return { artifact, manifest: null, ctx, spans: parsed.spans };
+  }
+  const obj = root;
+  if (obj.schemaVersion === void 0) {
+    ctx.add(WcsDiagnosticCode.ManifestSchemaVersion, "", `Manifest is missing an integer "schemaVersion".`, "error");
+    return { artifact, manifest: null, ctx, spans: parsed.spans };
+  }
+  if (typeof obj.schemaVersion !== "number" || !Number.isInteger(obj.schemaVersion)) {
+    ctx.add(
+      WcsDiagnosticCode.ManifestSchemaVersion,
+      pointer("schemaVersion"),
+      `Manifest "schemaVersion" must be an integer.`,
+      "error"
+    );
+    return { artifact, manifest: null, ctx, spans: parsed.spans };
+  }
+  if (obj.schemaVersion !== SUPPORTED_SCHEMA_VERSION) {
+    const migration = obj.schemaVersion === 1 ? ` schemaVersion 1 (states[name]) predates v2's single state tree \u2014 regenerate with \`wcs-schema emit\`.` : "";
+    ctx.add(
+      WcsDiagnosticCode.ManifestSchemaVersion,
+      pointer("schemaVersion"),
+      `Unsupported schemaVersion ${obj.schemaVersion}; this reader supports ${SUPPORTED_SCHEMA_VERSION}.${migration}`,
+      "error"
+    );
+    return { artifact, manifest: null, ctx, spans: parsed.spans };
+  }
+  if (obj.kind !== "package" && obj.kind !== "application") {
+    ctx.add(
+      WcsDiagnosticCode.ManifestKindInvalid,
+      obj.kind === void 0 ? "" : pointer("kind"),
+      `Manifest "kind" must be "package" or "application".`,
+      "error"
+    );
+    return { artifact, manifest: null, ctx, spans: parsed.spans };
+  }
+  const extensions = obj.manifestExtensions;
+  if (extensions !== null && typeof extensions === "object") {
+    for (const ns of NAMESPACE_KEYS) {
+      const nsObj = extensions[ns];
+      if (nsObj !== null && typeof nsObj === "object") {
+        const version3 = nsObj.version;
+        if (typeof version3 === "number" && version3 !== SUPPORTED_NAMESPACE_VERSION) {
+          ctx.add(
+            WcsDiagnosticCode.ManifestNamespaceVersion,
+            pointer("manifestExtensions", ns, "version"),
+            `Namespace "${ns}" version ${version3} is unsupported (expected ${SUPPORTED_NAMESPACE_VERSION}).`,
+            "warning"
+          );
+        }
+      }
+    }
+  }
+  return { artifact, manifest: obj, ctx, spans: parsed.spans };
+}
+function resolvePackageContracts(loaded) {
+  const perSource = /* @__PURE__ */ new Map();
+  const ctxBySource = /* @__PURE__ */ new Map();
+  const ctxFor = (lm) => {
+    let ctx = ctxBySource.get(lm.artifact.source);
+    if (ctx === void 0) {
+      ctx = new DiagnosticContext(lm.spans);
+      ctxBySource.set(lm.artifact.source, ctx);
+      perSource.set(lm.artifact.source, ctx.diagnostics);
+    }
+    return ctx;
+  };
+  const winners = /* @__PURE__ */ new Map();
+  const collided = /* @__PURE__ */ new Set();
+  const firstSource = /* @__PURE__ */ new Map();
+  const filterOwner = /* @__PURE__ */ new Map();
+  const schemaEntries = [];
+  let schemaCollided = false;
+  let hasApplicationArtifact = false;
+  for (const lm of loaded) {
+    if (lm.manifest === null) continue;
+    if (lm.manifest.kind === "application") hasApplicationArtifact = true;
+    const types2 = lm.manifest.manifestExtensions?.["wcstack.types"];
+    if (lm.manifest.kind === "package" && types2 !== void 0) {
+      for (const [tag, component] of Object.entries(types2.components ?? {})) {
+        const ptr = pointer("manifestExtensions", "wcstack.types", "components", tag);
+        if (!winners.has(tag) && !collided.has(tag)) {
+          winners.set(tag, { tag, component, source: lm.artifact.source });
+          firstSource.set(tag, lm.artifact.source);
+          continue;
+        }
+        if (component.override === true) {
+          ctxFor(lm).add(
+            WcsDiagnosticCode.ManifestOverride,
+            ptr,
+            `Component "${tag}" explicitly overrides a prior package contract.`,
+            "info",
+            { tag },
+            true
+          );
+          continue;
+        }
+        const priorSource = firstSource.get(tag) ?? "an earlier artifact";
+        collided.add(tag);
+        winners.delete(tag);
+        ctxFor(lm).add(
+          WcsDiagnosticCode.ManifestTagCollision,
+          ptr,
+          `Component tag "${tag}" is defined by multiple package artifacts (also in "${priorSource}"). Set "override": true to intentionally shadow.`,
+          "error",
+          { tag },
+          true
+        );
+      }
+    }
+    const application = lm.manifest.manifestExtensions?.["wcstack.application"];
+    if (lm.manifest.kind === "application" && application?.filters !== void 0) {
+      for (const name of Object.keys(application.filters)) {
+        const priorSource = filterOwner.get(name);
+        if (priorSource === void 0) {
+          filterOwner.set(name, lm.artifact.source);
+          continue;
+        }
+        ctxFor(lm).add(
+          WcsDiagnosticCode.ManifestFilterCollision,
+          pointer("manifestExtensions", "wcstack.application", "filters", name),
+          `Filter "${name}" is defined by multiple application artifacts (also in "${priorSource}").`,
+          "error",
+          { member: name },
+          true
+        );
+      }
+    }
+    if (lm.manifest.kind === "application" && application?.stateSchema !== void 0) {
+      const schema = application.stateSchema;
+      if (schema !== null && typeof schema === "object" && !Array.isArray(schema)) {
+        const stateSource = typeof application.stateSource === "string" && application.stateSource.trim() !== "" ? application.stateSource.trim() : void 0;
+        const entry = {
+          schema,
+          source: lm.artifact.source,
+          ...stateSource !== void 0 ? { stateSource } : {}
+        };
+        const other = schemaEntries.find((e) => !(e.stateSource !== void 0 && entry.stateSource !== void 0 && differentStateFiles(e.source, e.stateSource, entry.source, entry.stateSource)));
+        if (other === void 0) {
+          schemaEntries.push(entry);
+        } else {
+          schemaCollided = true;
+          ctxFor(lm).add(
+            WcsDiagnosticCode.ManifestStateCollision,
+            pointer("manifestExtensions", "wcstack.application", "stateSchema"),
+            `Multiple application artifacts declare a stateSchema (also in "${other.source}"); neither is used.`,
+            "error",
+            void 0,
+            true
+          );
+        }
+      }
+    }
+  }
+  const diagnosticsBySource = /* @__PURE__ */ new Map();
+  for (const [source, diags] of perSource) {
+    const kept = diags.filter((d) => !(d.code === WcsDiagnosticCode.ManifestOverride && d.tag !== void 0 && collided.has(d.tag)));
+    if (kept.length > 0) diagnosticsBySource.set(source, kept);
+  }
+  const schemas = schemaCollided ? [] : schemaEntries;
+  const single = schemas.length === 1 ? schemas[0] : void 0;
+  return {
+    tags: winners,
+    applicationSchema: single?.schema,
+    ...single !== void 0 ? { applicationSchemaSource: single.source } : {},
+    ...single?.stateSource !== void 0 ? { applicationStateSource: single.stateSource } : {},
+    applicationSchemas: schemas,
+    hasApplicationArtifact,
+    diagnosticsBySource
+  };
+}
+
+// src/core/sidecar/discover.ts
+var APPLICATION_MANIFEST_FILENAME = "wcstack.manifest.json";
+var MAX_ASCEND = 16;
+function discoverApplicationManifest(fileReader) {
+  for (let up = 0; up <= MAX_ASCEND; up++) {
+    const relativePath = `${"../".repeat(up)}${APPLICATION_MANIFEST_FILENAME}`;
+    const text3 = fileReader(relativePath);
+    if (text3 === void 0) continue;
+    const loaded = loadManifest({ text: text3, source: relativePath });
+    const stateSource = applicationStateSourceOf(loaded);
+    return {
+      relativePath,
+      text: text3,
+      loaded,
+      schema: applicationSchemaOf(loaded),
+      stateSource: stateSource === void 0 ? void 0 : stateSourceFromPage("_", relativePath, stateSource)
+    };
+  }
+  return void 0;
+}
+function applicationSchemaOf(loaded) {
+  const manifest2 = loaded.manifest;
+  if (manifest2 === null || manifest2.kind !== "application") return void 0;
+  const application = manifest2.manifestExtensions?.["wcstack.application"];
+  const schema = application?.stateSchema;
+  if (schema !== null && typeof schema === "object" && !Array.isArray(schema)) {
+    return schema;
+  }
+  return void 0;
+}
+function applicationStateSourceOf(loaded) {
+  const manifest2 = loaded.manifest;
+  if (manifest2 === null || manifest2.kind !== "application") return void 0;
+  const stateSource = manifest2.manifestExtensions?.["wcstack.application"]?.stateSource;
+  return typeof stateSource === "string" && stateSource.trim() !== "" ? stateSource.trim() : void 0;
+}
+function stateSourceFromPage(pageSource, manifestSource, stateSource) {
+  const page = segmentsOf(pageSource);
+  const manifest2 = segmentsOf(manifestSource);
+  if (page.absolute !== manifest2.absolute) return void 0;
+  const target = segmentsOf([...manifest2.segments.slice(0, -1), stateSource].join("/")).segments;
+  const dir = page.segments.slice(0, -1);
+  let common = 0;
+  while (common < dir.length && common < target.length && dir[common] === target[common] && dir[common] !== "..") common++;
+  return [...dir.slice(common).map(() => ".."), ...target.slice(common)].join("/");
+}
+function schemaAppliesToPage(html, stateTagName, stateSource, fileReader) {
+  const roots = parseWcsStateElements(html, stateTagName).filter((e) => e.mountPath === null && !e.bindComponent && e.srcAttr !== void 0);
+  if (roots.length === 0) return false;
+  const insideTemplate = createTemplateTester(html);
+  const target = segmentsOf(stateSource).segments.join("/");
+  for (const root of roots) {
+    if (insideTemplate(root.tagStart)) continue;
+    const templated = templatedSrcNames(html, root);
+    if (templated !== null) {
+      if (templated.some((name) => endsWithPath(target, name))) return true;
+      continue;
+    }
+    const src = root.srcAttr.trim().replace(/[?#].*$/, "");
+    if (src === "" || /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith("//")) continue;
+    if (sameStateFile(segmentsOf(src).segments.join("/"), target)) return true;
+    if (fileReader !== void 0 && sameContent(src, stateSource, fileReader)) return true;
+  }
+  return false;
+}
+var TEMPLATE_EXPRESSION = /\{\{[\s\S]*?\}\}|\{!![\s\S]*?!!\}|\{%[\s\S]*?%\}|<%[\s\S]*?%>|<\?[\s\S]*?\?>/;
+var TEMPLATED_VALUE = new RegExp(`(?:${TEMPLATE_EXPRESSION.source}|[^"'<>\\s])*`, "y");
+function templatedSrcNames(html, element2) {
+  if (element2.srcSpan === void 0) return null;
+  TEMPLATED_VALUE.lastIndex = element2.srcSpan.valueStart;
+  const value = TEMPLATED_VALUE.exec(html)[0];
+  if (!TEMPLATE_EXPRESSION.test(value)) return null;
+  const strings = [...value.matchAll(new RegExp(TEMPLATE_EXPRESSION, "g"))].flatMap(([expression]) => [...expression.matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2]));
+  return [...strings, ...value.split(TEMPLATE_EXPRESSION)];
+}
+function endsWithPath(path, name) {
+  const tail = segmentsOf(name.trim().replace(/[?#].*$/, "")).segments;
+  return tail.length > 0 && sameStateFile(path.split("/").slice(-tail.length).join("/"), tail.join("/"));
+}
+function sameContent(a, b, fileReader) {
+  const twins = (p) => [p, p.replace(/\.(m?)js$/, ".$1ts"), p.replace(/\.(m?)ts$/, ".$1js")];
+  const texts = new Set(twins(a).map((p) => fileReader(p)).filter((t) => t !== void 0 && t !== ""));
+  return texts.size > 0 && twins(b).some((p) => texts.has(fileReader(p) ?? "\0"));
+}
+function joinRelativeSource(htmlSource, relativePath) {
+  const sepIndex = Math.max(htmlSource.lastIndexOf("/"), htmlSource.lastIndexOf("\\"));
+  const dirSegments = sepIndex === -1 ? [] : htmlSource.slice(0, sepIndex).split(/[\\/]/);
+  for (const segment of relativePath.split("/")) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      if (dirSegments.length > 0 && dirSegments[dirSegments.length - 1] !== "..") dirSegments.pop();
+      else dirSegments.push("..");
+      continue;
+    }
+    dirSegments.push(segment);
+  }
+  return dirSegments.join("/");
+}
+
 // src/service/scriptStateUseValidator.ts
 var COMMAND_USE = /\.\s*\$command\s*\.\s*([A-Za-z_$][\w$]*)/dg;
 var EMIT_AFTER = /^\s*\.\s*emit\s*\(/;
 var THIS_WRITE = /\bthis\s*\.\s*([A-Za-z_][\w$]*)\s*(?:=(?![=>])|[-+*/%&|^]=|\*\*=|<<=|>>>?=|&&=|\|\|=|\?\?=|\+\+|--)/dg;
 var PRE_THIS_WRITE = /(?:\+\+|--)\s*this\s*\.\s*([A-Za-z_][\w$]*)/dg;
-function validateScriptStateUses(html, stateTagName = "wcs-state", locale2, bindAttrName = "data-wcs") {
+var APP_HALVES = ["server.html", "index.html"];
+function validateScriptStateUses(html, stateTagName = "wcs-state", locale2, bindAttrName = "data-wcs", fileReader) {
   const blocks = parseLoadedScriptBlocks(html, stateTagName).filter((block) => isReadableStateScript(block.content));
   if (blocks.length === 0) return [];
   const msgs = getMessages(locale2);
@@ -22954,6 +23442,16 @@ function validateScriptStateUses(html, stateTagName = "wcs-state", locale2, bind
       const prop = o.propName ?? "";
       if (prop.startsWith("command.")) receivers.add(name);
       else if (prop.startsWith("on") && !markupEmits.has(name)) markupEmits.set(name, o.pathRange);
+    }
+    const file = blocks.find((block) => block.mountPath === null)?.modulePath;
+    if (file === void 0) return;
+    for (const half of APP_HALVES) {
+      const other = fileReader?.(half);
+      if (other === void 0 || !schemaAppliesToPage(other, stateTagName, file, fileReader)) continue;
+      for (const o of buildReferenceIndex(other, { bindAttribute: bindAttrName, stateTagName }).occurrences) {
+        if (o.kind === "eventToken") eventEmits.add(o.path);
+        else if (o.propName?.startsWith("command.")) receivers.add(o.path.slice("$command.".length));
+      }
     }
   };
   for (const block of blocks) {
@@ -24295,494 +24793,6 @@ function propertyName2(node) {
   return node.property.type === "Literal" && typeof node.property.value === "string" ? node.property.value : null;
 }
 
-// src/core/sidecar/jsonSource.ts
-var JsonReader = class {
-  constructor(text3) {
-    this.text = text3;
-  }
-  pos = 0;
-  spans = /* @__PURE__ */ new Map();
-  parse() {
-    this.skipWs();
-    const value = this.parseValue("", void 0);
-    this.skipWs();
-    if (this.pos < this.text.length) {
-      throw this.fail(`Unexpected trailing content`);
-    }
-    return { value };
-  }
-  fail(message) {
-    const err = new Error(message);
-    err.offset = Math.min(this.pos, this.text.length);
-    return err;
-  }
-  skipWs() {
-    while (this.pos < this.text.length) {
-      const c = this.text.charCodeAt(this.pos);
-      if (c === 32 || c === 9 || c === 10 || c === 13) this.pos++;
-      else break;
-    }
-  }
-  parseValue(pointer2, keySpan) {
-    this.skipWs();
-    const start = this.pos;
-    const c = this.text[this.pos];
-    let value;
-    if (c === "{") value = this.parseObject(pointer2);
-    else if (c === "[") value = this.parseArray(pointer2);
-    else if (c === '"') value = this.parseString();
-    else if (c === "t" || c === "f") value = this.parseKeyword();
-    else if (c === "n") value = this.parseNull();
-    else if (c === "-" || c >= "0" && c <= "9") value = this.parseNumber();
-    else throw this.fail(`Unexpected character`);
-    const end = this.pos;
-    this.spans.set(pointer2, keySpan === void 0 ? { start, end } : { start, end, ...keySpan });
-    return value;
-  }
-  parseObject(pointer2) {
-    this.pos++;
-    const obj = {};
-    this.skipWs();
-    if (this.text[this.pos] === "}") {
-      this.pos++;
-      return obj;
-    }
-    for (; ; ) {
-      this.skipWs();
-      if (this.text[this.pos] !== '"') throw this.fail(`Expected object key`);
-      const keyStart = this.pos;
-      const key = this.parseString();
-      const keyEnd = this.pos;
-      this.skipWs();
-      if (this.text[this.pos] !== ":") throw this.fail(`Expected ':'`);
-      this.pos++;
-      const childPointer = `${pointer2}/${escapePointer(key)}`;
-      obj[key] = this.parseValue(childPointer, { keyStart, keyEnd });
-      this.skipWs();
-      const sep = this.text[this.pos];
-      if (sep === ",") {
-        this.pos++;
-        continue;
-      }
-      if (sep === "}") {
-        this.pos++;
-        return obj;
-      }
-      throw this.fail(`Expected ',' or '}'`);
-    }
-  }
-  parseArray(pointer2) {
-    this.pos++;
-    const arr = [];
-    this.skipWs();
-    if (this.text[this.pos] === "]") {
-      this.pos++;
-      return arr;
-    }
-    let index = 0;
-    for (; ; ) {
-      const childPointer = `${pointer2}/${index}`;
-      arr.push(this.parseValue(childPointer, void 0));
-      index++;
-      this.skipWs();
-      const sep = this.text[this.pos];
-      if (sep === ",") {
-        this.pos++;
-        continue;
-      }
-      if (sep === "]") {
-        this.pos++;
-        return arr;
-      }
-      throw this.fail(`Expected ',' or ']'`);
-    }
-  }
-  parseString() {
-    this.pos++;
-    let result = "";
-    for (; ; ) {
-      if (this.pos >= this.text.length) throw this.fail(`Unterminated string`);
-      const ch = this.text[this.pos++];
-      if (ch === '"') return result;
-      if (ch === "\\") {
-        const esc = this.text[this.pos++];
-        if (esc === '"') result += '"';
-        else if (esc === "\\") result += "\\";
-        else if (esc === "/") result += "/";
-        else if (esc === "b") result += "\b";
-        else if (esc === "f") result += "\f";
-        else if (esc === "n") result += "\n";
-        else if (esc === "r") result += "\r";
-        else if (esc === "t") result += "	";
-        else if (esc === "u") {
-          const hex = this.text.slice(this.pos, this.pos + 4);
-          if (!/^[0-9a-fA-F]{4}$/.test(hex)) throw this.fail(`Invalid unicode escape`);
-          result += String.fromCharCode(parseInt(hex, 16));
-          this.pos += 4;
-        } else throw this.fail(`Invalid escape`);
-      } else {
-        result += ch;
-      }
-    }
-  }
-  parseKeyword() {
-    if (this.text.startsWith("true", this.pos)) {
-      this.pos += 4;
-      return true;
-    }
-    if (this.text.startsWith("false", this.pos)) {
-      this.pos += 5;
-      return false;
-    }
-    throw this.fail(`Invalid literal`);
-  }
-  parseNull() {
-    if (this.text.startsWith("null", this.pos)) {
-      this.pos += 4;
-      return null;
-    }
-    throw this.fail(`Invalid literal`);
-  }
-  parseNumber() {
-    const match = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(this.text.slice(this.pos));
-    if (match === null) throw this.fail(`Invalid number`);
-    this.pos += match[0].length;
-    return Number(match[0]);
-  }
-};
-function escapePointer(key) {
-  return key.replace(/~/g, "~0").replace(/\//g, "~1");
-}
-function pointer(...segments) {
-  return segments.map((s) => `/${escapePointer(String(s))}`).join("");
-}
-function parseJsonWithSpans(text3) {
-  const reader = new JsonReader(text3);
-  try {
-    const { value } = reader.parse();
-    return { value, spans: reader.spans, error: null };
-  } catch (e) {
-    const offset2 = e.offset ?? 0;
-    return { value: void 0, spans: reader.spans, error: { offset: offset2, message: e.message } };
-  }
-}
-
-// src/core/sidecar/statePaths.ts
-function segmentsOf(path) {
-  const norm = path.replace(/\\/g, "/");
-  const absolute = norm.startsWith("/") || /^[A-Za-z]:\//.test(norm);
-  const segments = [];
-  for (const segment of norm.split("/")) {
-    if (segment === "" || segment === ".") continue;
-    if (segment === ".." && segments.length > 0 && segments[segments.length - 1] !== "..") segments.pop();
-    else segments.push(/^[A-Za-z]:$/.test(segment) ? segment.toUpperCase() : segment);
-  }
-  return { absolute, segments };
-}
-function sameStateFile(a, b) {
-  const canonical = (p) => p.replace(/\.ts$/, ".js").replace(/\.mts$/, ".mjs");
-  return canonical(a) === canonical(b);
-}
-function differentStateFiles(manifestA, stateSourceA, manifestB, stateSourceB) {
-  const a = segmentsOf(manifestA);
-  const b = segmentsOf(manifestB);
-  if (a.absolute !== b.absolute) return false;
-  const file = (manifest2, stateSource) => segmentsOf([...manifest2.slice(0, -1), stateSource].join("/")).segments.join("/");
-  return !sameStateFile(file(a.segments, stateSourceA), file(b.segments, stateSourceB));
-}
-
-// src/core/sidecar/types.ts
-var SUPPORTED_SCHEMA_VERSION = 2;
-var SUPPORTED_NAMESPACE_VERSION = 2;
-
-// src/core/sidecar/loader.ts
-var NAMESPACE_KEYS = ["wcstack.types", "wcstack.async", "wcstack.platformCapabilities", "wcstack.application"];
-function loadManifest(artifact) {
-  const parsed = parseJsonWithSpans(artifact.text);
-  const ctx = new DiagnosticContext(parsed.spans);
-  if (parsed.error !== null) {
-    ctx.diagnostics.push({
-      code: WcsDiagnosticCode.ManifestBroken,
-      start: parsed.error.offset,
-      end: Math.min(parsed.error.offset + 1, artifact.text.length),
-      message: `Broken manifest JSON: ${parsed.error.message}.`,
-      severity: "error"
-    });
-    return { artifact, manifest: null, ctx, spans: parsed.spans };
-  }
-  const root = parsed.value;
-  if (root === null || typeof root !== "object" || Array.isArray(root)) {
-    ctx.add(WcsDiagnosticCode.ManifestBroken, "", `Manifest root must be a JSON object.`, "error");
-    return { artifact, manifest: null, ctx, spans: parsed.spans };
-  }
-  const obj = root;
-  if (obj.schemaVersion === void 0) {
-    ctx.add(WcsDiagnosticCode.ManifestSchemaVersion, "", `Manifest is missing an integer "schemaVersion".`, "error");
-    return { artifact, manifest: null, ctx, spans: parsed.spans };
-  }
-  if (typeof obj.schemaVersion !== "number" || !Number.isInteger(obj.schemaVersion)) {
-    ctx.add(
-      WcsDiagnosticCode.ManifestSchemaVersion,
-      pointer("schemaVersion"),
-      `Manifest "schemaVersion" must be an integer.`,
-      "error"
-    );
-    return { artifact, manifest: null, ctx, spans: parsed.spans };
-  }
-  if (obj.schemaVersion !== SUPPORTED_SCHEMA_VERSION) {
-    const migration = obj.schemaVersion === 1 ? ` schemaVersion 1 (states[name]) predates v2's single state tree \u2014 regenerate with \`wcs-schema emit\`.` : "";
-    ctx.add(
-      WcsDiagnosticCode.ManifestSchemaVersion,
-      pointer("schemaVersion"),
-      `Unsupported schemaVersion ${obj.schemaVersion}; this reader supports ${SUPPORTED_SCHEMA_VERSION}.${migration}`,
-      "error"
-    );
-    return { artifact, manifest: null, ctx, spans: parsed.spans };
-  }
-  if (obj.kind !== "package" && obj.kind !== "application") {
-    ctx.add(
-      WcsDiagnosticCode.ManifestKindInvalid,
-      obj.kind === void 0 ? "" : pointer("kind"),
-      `Manifest "kind" must be "package" or "application".`,
-      "error"
-    );
-    return { artifact, manifest: null, ctx, spans: parsed.spans };
-  }
-  const extensions = obj.manifestExtensions;
-  if (extensions !== null && typeof extensions === "object") {
-    for (const ns of NAMESPACE_KEYS) {
-      const nsObj = extensions[ns];
-      if (nsObj !== null && typeof nsObj === "object") {
-        const version3 = nsObj.version;
-        if (typeof version3 === "number" && version3 !== SUPPORTED_NAMESPACE_VERSION) {
-          ctx.add(
-            WcsDiagnosticCode.ManifestNamespaceVersion,
-            pointer("manifestExtensions", ns, "version"),
-            `Namespace "${ns}" version ${version3} is unsupported (expected ${SUPPORTED_NAMESPACE_VERSION}).`,
-            "warning"
-          );
-        }
-      }
-    }
-  }
-  return { artifact, manifest: obj, ctx, spans: parsed.spans };
-}
-function resolvePackageContracts(loaded) {
-  const perSource = /* @__PURE__ */ new Map();
-  const ctxBySource = /* @__PURE__ */ new Map();
-  const ctxFor = (lm) => {
-    let ctx = ctxBySource.get(lm.artifact.source);
-    if (ctx === void 0) {
-      ctx = new DiagnosticContext(lm.spans);
-      ctxBySource.set(lm.artifact.source, ctx);
-      perSource.set(lm.artifact.source, ctx.diagnostics);
-    }
-    return ctx;
-  };
-  const winners = /* @__PURE__ */ new Map();
-  const collided = /* @__PURE__ */ new Set();
-  const firstSource = /* @__PURE__ */ new Map();
-  const filterOwner = /* @__PURE__ */ new Map();
-  const schemaEntries = [];
-  let schemaCollided = false;
-  let hasApplicationArtifact = false;
-  for (const lm of loaded) {
-    if (lm.manifest === null) continue;
-    if (lm.manifest.kind === "application") hasApplicationArtifact = true;
-    const types2 = lm.manifest.manifestExtensions?.["wcstack.types"];
-    if (lm.manifest.kind === "package" && types2 !== void 0) {
-      for (const [tag, component] of Object.entries(types2.components ?? {})) {
-        const ptr = pointer("manifestExtensions", "wcstack.types", "components", tag);
-        if (!winners.has(tag) && !collided.has(tag)) {
-          winners.set(tag, { tag, component, source: lm.artifact.source });
-          firstSource.set(tag, lm.artifact.source);
-          continue;
-        }
-        if (component.override === true) {
-          ctxFor(lm).add(
-            WcsDiagnosticCode.ManifestOverride,
-            ptr,
-            `Component "${tag}" explicitly overrides a prior package contract.`,
-            "info",
-            { tag },
-            true
-          );
-          continue;
-        }
-        const priorSource = firstSource.get(tag) ?? "an earlier artifact";
-        collided.add(tag);
-        winners.delete(tag);
-        ctxFor(lm).add(
-          WcsDiagnosticCode.ManifestTagCollision,
-          ptr,
-          `Component tag "${tag}" is defined by multiple package artifacts (also in "${priorSource}"). Set "override": true to intentionally shadow.`,
-          "error",
-          { tag },
-          true
-        );
-      }
-    }
-    const application = lm.manifest.manifestExtensions?.["wcstack.application"];
-    if (lm.manifest.kind === "application" && application?.filters !== void 0) {
-      for (const name of Object.keys(application.filters)) {
-        const priorSource = filterOwner.get(name);
-        if (priorSource === void 0) {
-          filterOwner.set(name, lm.artifact.source);
-          continue;
-        }
-        ctxFor(lm).add(
-          WcsDiagnosticCode.ManifestFilterCollision,
-          pointer("manifestExtensions", "wcstack.application", "filters", name),
-          `Filter "${name}" is defined by multiple application artifacts (also in "${priorSource}").`,
-          "error",
-          { member: name },
-          true
-        );
-      }
-    }
-    if (lm.manifest.kind === "application" && application?.stateSchema !== void 0) {
-      const schema = application.stateSchema;
-      if (schema !== null && typeof schema === "object" && !Array.isArray(schema)) {
-        const stateSource = typeof application.stateSource === "string" && application.stateSource.trim() !== "" ? application.stateSource.trim() : void 0;
-        const entry = {
-          schema,
-          source: lm.artifact.source,
-          ...stateSource !== void 0 ? { stateSource } : {}
-        };
-        const other = schemaEntries.find((e) => !(e.stateSource !== void 0 && entry.stateSource !== void 0 && differentStateFiles(e.source, e.stateSource, entry.source, entry.stateSource)));
-        if (other === void 0) {
-          schemaEntries.push(entry);
-        } else {
-          schemaCollided = true;
-          ctxFor(lm).add(
-            WcsDiagnosticCode.ManifestStateCollision,
-            pointer("manifestExtensions", "wcstack.application", "stateSchema"),
-            `Multiple application artifacts declare a stateSchema (also in "${other.source}"); neither is used.`,
-            "error",
-            void 0,
-            true
-          );
-        }
-      }
-    }
-  }
-  const diagnosticsBySource = /* @__PURE__ */ new Map();
-  for (const [source, diags] of perSource) {
-    const kept = diags.filter((d) => !(d.code === WcsDiagnosticCode.ManifestOverride && d.tag !== void 0 && collided.has(d.tag)));
-    if (kept.length > 0) diagnosticsBySource.set(source, kept);
-  }
-  const schemas = schemaCollided ? [] : schemaEntries;
-  const single = schemas.length === 1 ? schemas[0] : void 0;
-  return {
-    tags: winners,
-    applicationSchema: single?.schema,
-    ...single !== void 0 ? { applicationSchemaSource: single.source } : {},
-    ...single?.stateSource !== void 0 ? { applicationStateSource: single.stateSource } : {},
-    applicationSchemas: schemas,
-    hasApplicationArtifact,
-    diagnosticsBySource
-  };
-}
-
-// src/core/sidecar/discover.ts
-var APPLICATION_MANIFEST_FILENAME = "wcstack.manifest.json";
-var MAX_ASCEND = 16;
-function discoverApplicationManifest(fileReader) {
-  for (let up = 0; up <= MAX_ASCEND; up++) {
-    const relativePath = `${"../".repeat(up)}${APPLICATION_MANIFEST_FILENAME}`;
-    const text3 = fileReader(relativePath);
-    if (text3 === void 0) continue;
-    const loaded = loadManifest({ text: text3, source: relativePath });
-    const stateSource = applicationStateSourceOf(loaded);
-    return {
-      relativePath,
-      text: text3,
-      loaded,
-      schema: applicationSchemaOf(loaded),
-      stateSource: stateSource === void 0 ? void 0 : stateSourceFromPage("_", relativePath, stateSource)
-    };
-  }
-  return void 0;
-}
-function applicationSchemaOf(loaded) {
-  const manifest2 = loaded.manifest;
-  if (manifest2 === null || manifest2.kind !== "application") return void 0;
-  const application = manifest2.manifestExtensions?.["wcstack.application"];
-  const schema = application?.stateSchema;
-  if (schema !== null && typeof schema === "object" && !Array.isArray(schema)) {
-    return schema;
-  }
-  return void 0;
-}
-function applicationStateSourceOf(loaded) {
-  const manifest2 = loaded.manifest;
-  if (manifest2 === null || manifest2.kind !== "application") return void 0;
-  const stateSource = manifest2.manifestExtensions?.["wcstack.application"]?.stateSource;
-  return typeof stateSource === "string" && stateSource.trim() !== "" ? stateSource.trim() : void 0;
-}
-function stateSourceFromPage(pageSource, manifestSource, stateSource) {
-  const page = segmentsOf(pageSource);
-  const manifest2 = segmentsOf(manifestSource);
-  if (page.absolute !== manifest2.absolute) return void 0;
-  const target = segmentsOf([...manifest2.segments.slice(0, -1), stateSource].join("/")).segments;
-  const dir = page.segments.slice(0, -1);
-  let common = 0;
-  while (common < dir.length && common < target.length && dir[common] === target[common] && dir[common] !== "..") common++;
-  return [...dir.slice(common).map(() => ".."), ...target.slice(common)].join("/");
-}
-function schemaAppliesToPage(html, stateTagName, stateSource, fileReader) {
-  const roots = parseWcsStateElements(html, stateTagName).filter((e) => e.mountPath === null && !e.bindComponent && e.srcAttr !== void 0);
-  if (roots.length === 0) return false;
-  const insideTemplate = createTemplateTester(html);
-  const target = segmentsOf(stateSource).segments.join("/");
-  for (const root of roots) {
-    if (insideTemplate(root.tagStart)) continue;
-    const templated = templatedSrcNames(html, root);
-    if (templated !== null) {
-      if (templated.some((name) => endsWithPath(target, name))) return true;
-      continue;
-    }
-    const src = root.srcAttr.trim().replace(/[?#].*$/, "");
-    if (src === "" || /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith("//")) continue;
-    if (sameStateFile(segmentsOf(src).segments.join("/"), target)) return true;
-    if (fileReader !== void 0 && sameContent(src, stateSource, fileReader)) return true;
-  }
-  return false;
-}
-var TEMPLATE_EXPRESSION = /\{\{[\s\S]*?\}\}|\{!![\s\S]*?!!\}|\{%[\s\S]*?%\}|<%[\s\S]*?%>|<\?[\s\S]*?\?>/;
-var TEMPLATED_VALUE = new RegExp(`(?:${TEMPLATE_EXPRESSION.source}|[^"'<>\\s])*`, "y");
-function templatedSrcNames(html, element2) {
-  if (element2.srcSpan === void 0) return null;
-  TEMPLATED_VALUE.lastIndex = element2.srcSpan.valueStart;
-  const value = TEMPLATED_VALUE.exec(html)[0];
-  if (!TEMPLATE_EXPRESSION.test(value)) return null;
-  const strings = [...value.matchAll(new RegExp(TEMPLATE_EXPRESSION, "g"))].flatMap(([expression]) => [...expression.matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2]));
-  return [...strings, ...value.split(TEMPLATE_EXPRESSION)];
-}
-function endsWithPath(path, name) {
-  const tail = segmentsOf(name.trim().replace(/[?#].*$/, "")).segments;
-  return tail.length > 0 && sameStateFile(path.split("/").slice(-tail.length).join("/"), tail.join("/"));
-}
-function sameContent(a, b, fileReader) {
-  const twins = (p) => [p, p.replace(/\.(m?)js$/, ".$1ts"), p.replace(/\.(m?)ts$/, ".$1js")];
-  const texts = new Set(twins(a).map((p) => fileReader(p)).filter((t) => t !== void 0 && t !== ""));
-  return texts.size > 0 && twins(b).some((p) => texts.has(fileReader(p) ?? "\0"));
-}
-function joinRelativeSource(htmlSource, relativePath) {
-  const sepIndex = Math.max(htmlSource.lastIndexOf("/"), htmlSource.lastIndexOf("\\"));
-  const dirSegments = sepIndex === -1 ? [] : htmlSource.slice(0, sepIndex).split(/[\\/]/);
-  for (const segment of relativePath.split("/")) {
-    if (segment === "" || segment === ".") continue;
-    if (segment === "..") {
-      if (dirSegments.length > 0 && dirSegments[dirSegments.length - 1] !== "..") dirSegments.pop();
-      else dirSegments.push("..");
-      continue;
-    }
-    dirSegments.push(segment);
-  }
-  return dirSegments.join("/");
-}
-
 // src/service/jsonSyntax.ts
 function isTemplatedJson(text3) {
   if (!TEMPLATED.test(text3)) return false;
@@ -25485,7 +25495,7 @@ function validateText(text3, options, applicationSchema, env) {
   out.push(...validateDccAttributes(text3, stateTagName, locale2, fileReader));
   out.push(...validateClassPartTemplates(text3, bindAttribute, stateTagName, locale2, fileReader, applicationSchema));
   out.push(...validateSemantics(text3, stateTagName, locale2, bindAttribute));
-  out.push(...validateScriptStateUses(text3, stateTagName, locale2, bindAttribute));
+  out.push(...validateScriptStateUses(text3, stateTagName, locale2, bindAttribute, fileReader));
   out.push(...validateScriptReads(text3, stateTagName, locale2, fileReader, applicationSchema, bindAttribute));
   out.push(...validateScriptWrites(text3, stateTagName, locale2));
   out.push(...validateOutputPathWrites(text3, bindAttribute, stateTagName, locale2, fileReader));

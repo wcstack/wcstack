@@ -87,7 +87,7 @@ const config = store.config;
 const getConfig = store.getConfig;
 const setConfig = store.setConfig;
 
-var pkg = {"name":"@wcstack/timer","version":"5.6.0"};
+var pkg = {"name":"@wcstack/timer","version":"5.7.0"};
 
 /**
  * Headless timer primitive. A thin, framework-agnostic wrapper around

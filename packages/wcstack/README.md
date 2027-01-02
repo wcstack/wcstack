@@ -236,7 +236,7 @@ A second `<wcs-state mount="cart" src="./cart.js">` grafts its module onto the r
   get cartTotalWithTax() { return this["cart.subtotal"] * (1 + this["settings.taxRate"]); }
   ```
 
-- **Declarations go on the root state**, with full paths (`$watch: { "cart.total"(cur) { … } }`). A volume that declares `$watch`, `$renderedCallback`, `$stream`, `$recursion`, `$behavior` or `$features`, or carries an injection, is not grafted (`console.error` says why). `$commandTokens`, `$eventTokens`, `$on` and `$errorCallback` in a volume are ignored with a `console.warn`. `$listKeys` is the volume's own since 5.7 (not released yet); up to 5.6 declare it on the root, too.
+- **Declarations go on the root state**, with full paths (`$watch: { "cart.total"(cur) { … } }`). A volume that declares `$watch`, `$renderedCallback`, `$stream`, `$recursion`, `$behavior` or `$features`, or carries an injection, is not grafted (`console.error` says why). `$commandTokens`, `$eventTokens`, `$on` and `$errorCallback` in a volume are ignored with a `console.warn`. `$listKeys` is the volume's own since 5.7; up to 5.6 declare it on the root, too.
 - **Do not declare the mount path on the root**: `cart: []` or `cart: null` there refuses the volume (`will not graft: the root state already has "cart"`). Leave the key out, or write `cart: undefined`.
 - A volume may be a JSON file (`<wcs-state mount="recipes" src="./recipes.json">`): JSON, so keys and strings in double quotes, no comments, no trailing comma.
 - The root's `$renderedCallback(paths)` receives the whole tree's paths (`cart.items.*.name`); filter them by prefix.

@@ -87,7 +87,7 @@ const config = store.config;
 const getConfig = store.getConfig;
 const setConfig = store.setConfig;
 
-var pkg = {"name":"@wcstack/raf","version":"5.6.0"};
+var pkg = {"name":"@wcstack/raf","version":"5.7.0"};
 
 /**
  * Headless requestAnimationFrame primitive — `TimerCore`'s sibling with the

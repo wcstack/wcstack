@@ -737,9 +737,13 @@ declare class Paths {
 
 /** One engine kept equal, at the named paths, to a document others change too (client and server). */
 
+/** What a replica needs of an engine: the engine, or the part of it a volume's state is (`features/remote.ts`). */
+type Side = Pick<Engine, "target" | "proxy" | "pattern" | "readData" | "drain">;
 declare class Replica {
-    readonly engine: Engine;
+    readonly engine: Side;
     private readonly server;
+    /** Where the engine's patterns have this state: `"board."`, a volume's mount path; the paths here are the state's own. */
+    private readonly at;
     /** The shared part of the state, as last agreed. */
     agreed: Record<string, any>;
     readonly paths: Paths;
@@ -747,11 +751,15 @@ declare class Replica {
     private readonly touchedAt;
     /** Writing what the other side sent: not to be sent back. */
     private quiet;
-    constructor(engine: Engine, target: any, paths: readonly string[], server: boolean, gate?: Paths["gate"]);
+    constructor(engine: Side, target: any, paths: readonly string[], server: boolean, gate?: Paths["gate"], 
+    /** Where the engine's patterns have this state: `"board."`, a volume's mount path; the paths here are the state's own. */
+    at?: string);
     /** The shared part of the engine's state now. */
     project(): Record<string, any>;
     /** The rows of a list that is shared only by its fields: the key and those. */
     private rowsOf;
+    /** The state's own path of a pattern ("": the mount path itself, which is above all of them). */
+    private own;
     written(p: Pattern, row: StateRow | null): void;
     private touch;
     private address;
@@ -865,6 +873,7 @@ type Push = Received & {
     readonly seq: number;
     readonly ops: Built[];
     readonly was: string[] | null;
+    readonly again: boolean;
 };
 type Look = Received & {
     readonly list: string;
@@ -881,11 +890,13 @@ declare class Boundary {
     /** The type at a path the server wrote. */
     private find;
     has(path: string): boolean;
+    /** The lists of objects whose rows have no key. */
+    keyless(): string[];
     /** Whether what is at `path` may be missing (`t.maybe`), or is not for the pages at all. */
     empty(path: string): boolean;
     open(page: unknown, at: unknown): Open;
     /** `was`: with what is sent again to a server that may have it already: what it was made on (doc.ts `marks`). */
-    push(page: unknown, seq: unknown, ops: unknown, was?: unknown): Push;
+    push(page: unknown, seq: unknown, ops: unknown, was?: unknown, again?: unknown): Push;
     call(name: unknown, args: unknown): Call;
     /** `lists`: the declared windows. */
     look(list: unknown, query: unknown, lists: ReadonlySet<string>): Look;
@@ -917,7 +928,10 @@ interface Asked {
     next: any;
     was: unknown;
     value: unknown;
+    /** The server's state before the change, getters and its own fields included: who may do it is asked of this one. */
     state: any;
+    /** ... and as it would be after the whole change: for what has to hold then (a total, a number of rows). */
+    after: any;
 }
 type Check<A> = boolean | ((a: A) => unknown);
 type Rule = Check<Asked> | {
@@ -986,7 +1000,7 @@ declare class StateSession extends EventTarget {
     constructor(hub: StateHub, user: unknown);
     get "patch"(): null;
     "open"(page: unknown, at: unknown): unknown;
-    "push"(page: unknown, seq: unknown, ops: unknown, was?: unknown): unknown;
+    "push"(page: unknown, seq: unknown, ops: unknown, was?: unknown, again?: unknown): unknown;
     "call"(name: unknown, args: unknown): unknown;
     "window"(list: unknown, query: unknown): unknown;
     /** The same person with other claims (a role taken away, a refreshed token): the next change is judged by them, and the page has them. */
@@ -996,6 +1010,19 @@ declare class StateSession extends EventTarget {
     get ended(): boolean;
     /** A page's number counts for its user only. */
     scope(id: string): string;
+}
+/**
+ * What saves the rows of several Cores as one, in a transaction of the database they share: all of it, or a throw (stale: as a
+ * store's). A Core names the property that has it (`static tables = { rows: { …, together: "file" } }`); those where it is the
+ * same object are saved by it when one change is about the rows of two or more of them. Once it has answered (stale, too), what
+ * each Core says of its rows is what is stored.
+ */
+interface Joint {
+    "save"(all: {
+        core: any;
+        name: string;
+        changes: RowChanges;
+    }[], undo: boolean): unknown;
 }
 interface Window {
     query: Query;
@@ -1057,8 +1084,13 @@ declare class StateHub {
     private readonly acked;
     /** What was refused of late, by page: one whose link was cut before it was told hears it when it is back. */
     private readonly refused;
+    /** Where a change is refused that was made on what is not there any more. */
+    private readonly guard;
     /** Pages are drawn one after another: `drawn` is one object, and has one person's profile in it at a time. */
     private drawing;
+    /** What pages ask, and what is asked again for them after a change: neither waits for the other. */
+    private readonly asks;
+    private readonly checks;
     /** Tables that could not be read for a page: asked again in a moment. */
     private readonly behind;
     readonly boundary: Boundary;
@@ -1111,9 +1143,13 @@ declare class StateHub {
     take(s: StateSession, receive: () => Received): unknown;
     private open;
     private look;
+    /** Reads what a page asks for, and only then stands in line with it: a slow search keeps nobody's change waiting. */
+    private ask;
+    private wants;
     private push;
     /**
-     * What is still to be done of a change that another run of the server, or another server, may have saved: its answer never came. What
+     * What is still to be done of a change that says what it was made on: a page guards the place, or another run of the server, or
+     * another server, may have saved it, and its answer never came (`again`). What
      * is there already is not done twice, and what somebody else wrote since is not written over.
      */
     private left;
@@ -1124,6 +1160,8 @@ declare class StateHub {
     private placed;
     /** The operations that do something, or why they may not be done. */
     private refuse;
+    /** An engine of its own with the state as it is once `doc` is the shared part. (A table's rows are in none.) */
+    private with;
     private call;
     private transact;
     private pump;
@@ -1132,10 +1170,12 @@ declare class StateHub {
     private steps;
     /** The server's own `put`s and `change`s as what they come to on the rows that are there now. */
     private settled;
+    /** Gives the stores `all`; of more than one it is their rows, saved as one. */
+    private put;
     private undo;
     /** The rows of a list shared whole that `next` has otherwise than `was`, with the server's own fields. */
     private rowsOf;
-    private find;
+    private given;
     private fill;
     /** Asks again what each page asked of the tables; what became different, by page. One question is asked once. */
     private refresh;
@@ -1163,4 +1203,4 @@ declare class StateHub {
 declare function createStateHub(definition: any, options: HubOptions): StateHub;
 
 export { NotSaved, Refusal, StateHub, StateSession, createStateHub, receiver };
-export type { Access, Asked, Command, Data, How, HubOptions, Query, RowChanges, Rule, Shape };
+export type { Access, Asked, Command, Data, How, HubOptions, Joint, Query, RowChanges, Rule, Shape };
