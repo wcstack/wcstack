@@ -464,6 +464,26 @@ describe("network_send と received", () => {
   });
 });
 
+describe("$remote のページ", () => {
+  it("要求に remote が付き、shared で答え、network_send でほかの人の書き込みと断る理由を言う", async () => {
+    writeFileSync(join(site.root, "shared.html"), `<head><script type="module">
+      import { bootstrapState, installFeatures } from "@wcstack/state/core";
+      import remote from "@wcstack/state/features/remote";
+      import scriptGuard from "@wcstack/state/features/script-guard";
+      import { installSync } from "@wcstack/sync/client";
+      installSync(); installFeatures([scriptGuard, remote]); bootstrapState();</script></head>
+      <body><wcs-state><script type="module">export default { $remote: { url: "/sync", paths: ["title"], status: "sync" }, title: "", sync: null };</script></wcs-state></body>`);
+    const { requests: [request] } = await call("page_open", { file: "shared.html", fresh: true });
+    expect(request).toMatchObject({ opens: "WebSocket", remote: ["title"] });
+    const { id } = request;
+    const answered = await call("network_respond", { id, shared: { title: "Home" }, user: { id: "ann" } });
+    expect(answered).toMatchObject({ payload: { answered: id }, changed: { written: { title: "Home", sync: { state: "live", user: { id: "ann" } } } } });
+    expect(await call("network_send", { id, shared: { title: "Party" }, refuse: "Only the owner" })).toMatchObject({ payload: { sent: id }, changed: { written: { title: "Party" } } });
+    expect((await call("state_write", { path: "title", value: "Mine" })).payload).toEqual({ value: "Party", received: [{ id, data: { push: [["=", ["title"], "Mine"]], refused: "Only the owner" } }] });
+    expect((await call("network_send", { id, shared: { titel: 1 } })).payload.error).toContain(`"titel" is not shared by the page's $remote. Shared: title.`);
+  });
+});
+
 describe("page_wait", () => {
   const write = (name: string, code: string): void => {
     writeFileSync(join(site.root, name), `<!DOCTYPE html><html><body><wcs-state><script type="module">export default { ${code} };</script></wcs-state></body></html>`);

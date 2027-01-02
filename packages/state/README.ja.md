@@ -816,7 +816,7 @@ authority はバインディング単位で `#init=` により上書きできま
 
 **自作のフォーム部品は `value` を両方向に宣言します。** `static formAssociated = true` のカスタム要素の `value` を state が束ねるなら、それは利用者が入力する欄なので、`value` は `wcBindable.properties`（出すイベントと一緒に）と `wcBindable.inputs` の両方に要ります。それ以外の形は、どれも何も知らせません: 宣言が無いか、`value` が inputs にだけあると、利用者の入力は state に届きません。`value` が properties にだけあると、state は部品に書かず、部品の最初の値が state の値を置き換えます — 保存した下書きが、ページを読み込んだときに消えます。4.23 から、`diagnostics` add-on がタグごとに 1 回、ページの準備ができてから 5 秒後に知らせます: `[wcs/form-control-one-way] <my-date> is a form control (static formAssociated) that declares "value" as an output only …`。向きを自分で書いた束縛（`#ro`・`#init=`）は知らせません。
 
-書き方 — 打った文字を整形する欄、変換中の Enter、フリガナの欄、数の欄、行の中の radio、動く行に付けるサーバーの誤り、ステップ、フォーム関連カスタム要素 — は [docs/forms.ja.md](../../docs/forms.ja.md) にあります。
+書き方 — 打った文字を整形する欄、変換中の Enter、フリガナの欄、数の欄、行の中の radio、動く行に付けるサーバーの誤り、ステップ、フォーム関連カスタム要素 — は [docs/forms.ja.md](../../docs/forms.ja.md) にあります。訪問者のブラウザーの AI エージェントがツールとして使えるフォームは、[docs/webmcp.ja.md](../../docs/webmcp.ja.md) です。
 
 ### Mustache 構文
 

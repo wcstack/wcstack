@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import type { StateHandle } from "@wcstack/testing";
 import { isList, textOf, toJsonable, typeOf } from "./json.js";
 import type { Bound } from "./hostSnapshot.js";
+import type { RemoteDeclaration, RemotePage } from "./remote.js";
 import type { StateChange, StateKey } from "./host.js";
 
 const messageOf = textOf;
@@ -67,6 +68,33 @@ export function rootState(): StateHandle | null {
     return null;
   }
   return handle;
+}
+
+/**
+ * The page's state to the server's side of its `$remote`, when that is what a `WebSocket` of the page was opened for;
+ * else `null`.
+ */
+export function remoteOf(address: string): RemotePage | null {
+  const handle = rootState();
+  // (a read of a `$…` name is the engine's: what the page wrote is in the object under it)
+  const ofState = (name: string): unknown => handle?.read((state: object) => Object.getOwnPropertyDescriptor(state, name)?.value as unknown);
+  const declaration = ofState("$remote") as RemoteDeclaration | undefined;
+  if (handle === null || typeof declaration !== "object" || declaration === null) return null;
+  if (new URL(declaration.url ?? "/wcs-state", document.baseURI).pathname !== new URL(address).pathname) return null;
+  const keys = Object.entries((ofState("$listKeys") ?? {}) as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === "string");
+  return {
+    declaration,
+    keys: Object.fromEntries(keys),
+    read: (path) => readStatePath(handle, path, []),
+    definition: () => handle.read((state: Record<string, unknown>) => {
+      const out: Record<string, unknown> = {};
+      for (const key of Object.keys(state)) {
+        const descriptor = Object.getOwnPropertyDescriptor(state, key) as PropertyDescriptor;
+        if (key !== "$remote") Object.defineProperty(out, key, { ...descriptor, configurable: true });
+      }
+      return out;
+    }),
+  };
 }
 
 /** `add(name, price)` out of the method's source — up to the parenthesis that closes its parameters. */

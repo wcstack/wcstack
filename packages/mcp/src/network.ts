@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 import { clearInterval, setInterval } from "node:timers";
 import { realNow, type PageClock } from "./clock.js";
+import type { RemoteSocket, Served } from "./remote.js";
 import { isFile } from "./site.js";
 import { streamClasses, type ServerMessage, type Stream, type StreamKind } from "./streams.js";
 
@@ -30,6 +31,8 @@ export interface PageRequest {
   readonly aborted?: true;
   /** It is a connection that stays open once it is answered: `send()` sends over it. */
   readonly opens?: StreamKind;
+  /** It is the connection of the page's `$remote`, which shares these paths: answer it with `shared`. */
+  readonly remote?: readonly string[];
 }
 
 /** What the page did with an open connection: sent something over it, or closed it. */
@@ -59,8 +62,10 @@ export interface RequestAnswer {
 export interface Network {
   /** The requests waiting for an answer, oldest first, then those the page gave up since the last call. */
   take(): PageRequest[];
-  /** Answers a request that waits. Throws for one that does not, or for an answer HTTP cannot carry. A connection opens, unless `status` or `fail` refuses it. */
-  respond(id: number, answer: RequestAnswer): void;
+  /** Answers a request that waits. Throws for one that does not, or for an answer HTTP cannot carry. A connection opens, unless `status` or `fail` refuses it; `serve` then has it, and not the agent. */
+  respond(id: number, answer: RequestAnswer, serve?: (socket: RemoteSocket, heard: (what: unknown) => void) => Served): void;
+  /** The address of a connection that waits or is open. */
+  addressOf(id: number): string | undefined;
   /** Sends over an open connection, or ends it. Throws for one that is not open, or for what its kind cannot carry. */
   send(id: number, message: ServerMessage): void;
   /** What the page sent over its connections, and which it closed, since the last call. */
@@ -149,6 +154,8 @@ export function holdRequests({ origin, fileOf, clock, onThrown }: NetworkOptions
   /** The connections that wait for an answer, with what is told of each, and those that are open. */
   const asked = new Map<number, { readonly shown: PageRequest; readonly stream: Stream }>();
   const open = new Map<number, Stream>();
+  /** Those of the open ones that something here answers, and not the agent. */
+  const served = new Map<number, Served>();
   let received: Received[] = [];
   let givenUp: PageRequest[] = [];
   let lastId = 0;
@@ -196,6 +203,13 @@ export function holdRequests({ origin, fileOf, clock, onThrown }: NetworkOptions
     });
   };
 
+  /** A connection is over. Whether it was open. */
+  const over = (id: number): boolean => {
+    served.get(id)?.end();
+    served.delete(id);
+    return open.delete(id);
+  };
+
   const inWindow = window as unknown as { fetch: unknown; WebSocket: unknown; EventSource?: unknown };
   const originals = [globalThis.fetch, inWindow.fetch] as const;
   const { WebSocket } = inWindow;
@@ -208,6 +222,12 @@ export function holdRequests({ origin, fileOf, clock, onThrown }: NetworkOptions
       return id;
     },
     onSent(id, data) {
+      const server = served.get(id);
+      if (server !== undefined) {
+        // (not within the page's own `send()`)
+        queueMicrotask(() => { server.message(data); });
+        return;
+      }
       received.push({ id, data: cut(sentText(data)) });
     },
     onClosed(id, code) {
@@ -215,7 +235,7 @@ export function holdRequests({ origin, fileOf, clock, onThrown }: NetworkOptions
       if (waiting !== undefined) givenUp.push({ ...waiting.shown, aborted: true });
       else if (open.has(id)) received.push({ id, closed: code ?? true });
       asked.delete(id);
-      open.delete(id);
+      over(id);
     },
     onThrown,
   }));
@@ -238,7 +258,9 @@ export function holdRequests({ origin, fileOf, clock, onThrown }: NetworkOptions
 
     isAsking: () => lastId > lastTaken,
 
-    respond(id, { status = 200, body, headers = {}, fail = false }) {
+    addressOf: (id) => (asked.get(id)?.stream ?? open.get(id))?.url,
+
+    respond(id, { status = 200, body, headers = {}, fail = false }, serve) {
       const connection = asked.get(id);
       if (connection !== undefined) {
         const { shown: { opens }, stream } = connection;
@@ -253,7 +275,13 @@ export function holdRequests({ origin, fileOf, clock, onThrown }: NetworkOptions
         }
         // (in the list before the page hears of it: its "open" listener may send)
         open.set(id, stream);
-        if (!stream.answer(status, sent)) open.delete(id);
+        if (serve !== undefined) {
+          served.set(id, serve({
+            send: (data) => { if (open.has(id)) stream.send({ data }); },
+            close: (code, reason) => { if (over(id)) stream.end(code, reason); },
+          }, (what) => { received.push({ id, data: cut(JSON.stringify(what)) }); }));
+        }
+        if (!stream.answer(status, sent)) over(id);
         return;
       }
       const request = held.get(id);
@@ -288,6 +316,7 @@ export function holdRequests({ origin, fileOf, clock, onThrown }: NetworkOptions
         const list = [...open].map(([one, { kind, url }]) => `${one} (${kind} ${url})`);
         throw new Error(`No connection ${JSON.stringify(id)} is open.${asked.has(id) ? " It waits: network_respond opens it." : ""} Open: ${list.join(", ") || "(none)"}.`);
       }
+      if (data !== undefined && served.has(id)) throw new Error(`Connection ${id} is the page's $remote, which is served here: say what somebody else wrote with "shared", not "data".`);
       const isSocket = stream.kind === "WebSocket";
       if (isSocket && (event ?? lastEventId ?? retry) !== undefined) throw new Error(`Connection ${id} is a WebSocket: its messages have "data" only, no "event", "lastEventId" or "retry".`);
       if (!isSocket && (typeof close === "number" || reason !== undefined)) throw new Error(`Connection ${id} is an EventSource, which ends without a code: "close": true.`);
@@ -298,7 +327,7 @@ export function holdRequests({ origin, fileOf, clock, onThrown }: NetworkOptions
       if (retry !== undefined) stream.wait(retry);
       if (data !== undefined) stream.send({ data: typeof data === "string" ? data : JSON.stringify(data), event, lastEventId });
       // (the page may have closed it on that message)
-      if ((close === undefined && !fail) || !open.delete(id)) return;
+      if ((close === undefined && !fail) || !over(id)) return;
       if (fail) stream.lose();
       else stream.end(typeof close === "number" ? close : 1000, reason ?? "");
     },
