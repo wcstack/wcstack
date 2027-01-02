@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>wcs-a2ui</title>
+<wcs-state><script type="module">
+export default {
+  answer: "", said: "", problem: null, asked: [],
+  // a conversation: each answer is drawn where it is in the list
+  history: [],
+  $eventTokens: ["acted"],
+  $on: { acted(state, event) { state.asked = state.asked.concat(event.detail.action); } },
+};
+</script></wcs-state>
+<p id="said" data-wcs="textContent: said"></p>
+<div id="place"><wcs-a2ui id="ui" data-wcs="source: answer; text: said; error: problem; eventToken.action: acted"></wcs-a2ui></div>
+<div id="other"></div>
+<section id="chat">
+  <template data-wcs="for: history"><wcs-a2ui data-wcs="source: .content"></wcs-a2ui></template>
+</section>
+<script type="module">
+  import { bootstrapA2ui, defineCatalog } from "/packages/a2ui/dist/index.esm.js";
+  customElements.define("star-rating", class extends HTMLElement {
+    static wcBindable = {
+      protocol: "wc-bindable", version: 1,
+      properties: [{ name: "value", event: "value-changed" }, { name: "rated", event: "rated", semantics: "event" }],
+      inputs: [{ name: "value" }, { name: "max" }, { name: "handle" }],
+    };
+    #value = 0;
+    #max = 5;
+    get value() { return this.#value; }
+    set value(v) { this.#value = Number(v) || 0; this.#draw(); }
+    get max() { return this.#max; }
+    set max(v) { this.#max = Number(v) || 5; this.#draw(); }
+    connectedCallback() { this.#draw(); }
+    #draw() {
+      this.replaceChildren(...Array.from({ length: this.#max }, (_, i) => {
+        const b = document.createElement("button");
+        b.textContent = i < this.#value ? "★" : "☆";
+        b.onclick = () => {
+          this.value = i + 1;
+          this.dispatchEvent(new CustomEvent("value-changed", { detail: this.#value }));
+          this.dispatchEvent(new CustomEvent("rated", { detail: this.#value }));
+        };
+        return b;
+      }));
+    }
+  });
+  window.made = defineCatalog("https://shop.example/parts", [{
+    name: "StarRating", tag: "star-rating", description: "Lets the user rate something.", required: ["value"],
+    types: { inputs: { value: { schema: { type: "number" } }, max: { schema: { type: "integer" } } } },
+  }]);
+  bootstrapA2ui();
+</script>
+<script type="module" src="/packages/state/dist/auto.min.js"></script>
+</html>

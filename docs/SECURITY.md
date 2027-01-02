@@ -34,6 +34,7 @@ A break of one of these is a vulnerability.
 | `dist/auto.min.js` has no static imports, so one `integrity` covers all of it | [sri.md](./sri.md) |
 | The state in SSR output is escaped: a value cannot close its `<script>` | [`ssr.ts`](../packages/state/src/ssr/ssr.ts) |
 | What a client sends to a hub (`@wcstack/state/hub`) is built again from the server's `shape`: nothing that is not in it is stored, passed on or called, and a path without a `write` rule is read-only | [remote-state-design.md §4](./remote-state-design.md#4-the-boundary) |
+| What an agent writes to `<wcs-a2ui>` is never read as HTML, as a binding or as code, and it can use only the components and functions of the page's catalogs (experimental, not on npm yet) | [a2ui-design.md §6](./a2ui-design.md#6-security) |
 | A route with a guard is not rendered on the server | [router README](../packages/router/README.md#server-side-rendering-ssr) |
 
 ## What it leaves to the page
@@ -47,6 +48,7 @@ These are decisions, not vulnerabilities. A report or a review finding that come
 | Tell its author's markup from a user's. User content written into the markup is bound (client-side template injection) | keeps user content in the state, or marks its element `data-wcs-ignore` |
 | Authorize. A route guard runs in the browser and decides what is shown | checks every request on the server |
 | Sign in the users of a hub, check the `Origin` of their connection, or limit how often they send ([remote-state-design.md §7](./remote-state-design.md#7-what-it-does-not-do)) | does all three before `hub.session(user)`, on its own server. [`@wcstack/sync`](../packages/sync/README.md) does the `Origin` check, asks the app who the user is, and does not start without either |
+| Limit which hosts an agent's screen loads images and media from: an address can carry data out | sets `img-src` and `media-src` in its CSP ([a2ui README](../packages/a2ui/README.md#what-an-agent-can-and-cannot-do)) |
 | Hide the state. The page's scripts can read it, devtools shows it, and `enable-ssr` writes its data into the HTML | keeps secrets on the server |
 | Sandbox code. `renderToString()` and `wcs-mcp` run the page's code with the rights of their process | renders and opens only pages it would run |
 

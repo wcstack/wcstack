@@ -34,6 +34,7 @@ wcstack はページの中で、ページの権限で動きます。想定する
 | `dist/auto.min.js` に静的 import は無く、1 つの `integrity` が全体を覆う | [sri.ja.md](./sri.ja.md) |
 | SSR の出力に入る state はエスケープされ、値が自分の `<script>` を閉じることはない | [`ssr.ts`](../packages/state/src/ssr/ssr.ts) |
 | クライアントが hub（`@wcstack/state/hub`）へ送ったものは、サーバーの `shape` から作り直す。shape に無いものは、保存も、受け渡しも、呼び出しもされない。`write` の規則の無いパスは読み取り専用になる | [remote-state-design.ja.md §4](./remote-state-design.ja.md#4-境界) |
+| エージェントが `<wcs-a2ui>` へ書いたものは、HTML としても、束縛としても、コードとしても読まない。使えるのは、ページのカタログにある部品と関数だけ（実験版で、まだ npm には無い） | [a2ui-design.ja.md §6](./a2ui-design.ja.md#6-安全) |
 | ガードのあるルートは、サーバーでは描画しない | [router README](../packages/router/README.ja.md#サーバーサイドレンダリングssr) |
 
 ## ページに任せること
@@ -47,6 +48,7 @@ wcstack はページの中で、ページの権限で動きます。想定する
 | 作者のマークアップとユーザーのマークアップの区別。マークアップに書き込まれたユーザーの内容はバインドされる（クライアントサイドテンプレートインジェクション） | ユーザーの内容は state に入れるか、その要素に `data-wcs-ignore` を付ける |
 | 認可。ルートのガードはブラウザで動き、何を見せるかを決めるだけ | すべてのリクエストをサーバーで確かめる |
 | hub の利用者のサインイン、接続の `Origin` の確認、送る頻度の制限（[remote-state-design.ja.md §7](./remote-state-design.ja.md#7-しないこと)） | 3 つとも、`hub.session(user)` の前に、自分のサーバーで行う。[`@wcstack/sync`](../packages/sync/README.ja.md) は `Origin` を確かめ、だれであるかをアプリに聞く。どちらかが無ければ始まらない |
+| エージェントの画面が画像や動画を読み込む先の制限。アドレスはデータを外へ運べる | CSP の `img-src` と `media-src` で絞る（[a2ui README](../packages/a2ui/README.ja.md#エージェントにできることできないこと)） |
 | state の秘匿。ページのスクリプトから読め、devtools に表示され、`enable-ssr` ではデータが HTML に書かれる | 秘密はサーバーに置く |
 | コードの隔離。`renderToString()` と `wcs-mcp` は、ページのコードを自分のプロセスの権限で動かす | 自分で動かしてよいページだけを描画し、開く |
 
